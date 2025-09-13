@@ -1,0 +1,75 @@
+spring:
+  application:
+    name: sport-app-backend
+
+  profiles:
+    active: dev
+
+  datasource:
+    driver-class-name: org.sqlite.JDBC
+    url: jdbc:sqlite:data/sport-app.db
+    username:
+    password:
+
+  security:
+    jwt:
+      secret: sport-app-jwt-secret-key-for-development-only
+      expiration: 900000 # 15 minutes
+      refresh-expiration: 604800000 # 7 days
+
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+logging:
+  level:
+    com.sportapp: DEBUG
+    org.springframework.security: DEBUG
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+  datasource:
+    url: jdbc:sqlite:data/sport-app-dev.db
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+  datasource:
+    url: jdbc:sqlite:/app/data/sport-app.db
+
+  security:
+    jwt:
+      secret: ${JWT_SECRET:sport-app-production-secret-key}
+
+logging:
+  level:
+    com.sportapp: INFO
+    org.springframework.security: WARN
+    root: WARN
