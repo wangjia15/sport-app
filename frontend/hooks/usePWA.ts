@@ -355,7 +355,7 @@ export function usePWA(options: PWAHookOptions = {}) {
     }
   }, []);
 
-  const enableNotifications = useCallback(async () => {
+  const enableNotificationsAction = useCallback(async () => {
     try {
       if (!enableNotifications || !('Notification' in window)) {
         return false;
@@ -400,7 +400,7 @@ export function usePWA(options: PWAHookOptions = {}) {
     processSyncQueue,
     queueOfflineAction,
     getCacheInfo,
-    enableNotifications
+    enableNotifications: enableNotificationsAction
   };
 
   return {

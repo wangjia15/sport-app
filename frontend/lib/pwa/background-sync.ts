@@ -396,7 +396,11 @@ class BackgroundSyncManager {
     if (!headers) return {};
 
     if (headers instanceof Headers) {
-      return Object.fromEntries(headers.entries());
+      const result: Record<string, string> = {};
+      headers.forEach((value, key) => {
+        result[key] = value;
+      });
+      return result;
     }
 
     if (Array.isArray(headers)) {
@@ -420,9 +424,9 @@ class BackgroundSyncManager {
     if (body instanceof FormData) {
       // Convert FormData to JSON for storage
       const obj: Record<string, any> = {};
-      for (const [key, value] of body.entries()) {
+      body.forEach((value, key) => {
         obj[key] = value;
-      }
+      });
       return JSON.stringify({ type: 'FormData', data: obj });
     }
 

@@ -204,11 +204,16 @@ export class CacheManager {
   ): Promise<void> {
     try {
       // Add cache metadata to response headers
+      const headersObj: Record<string, string> = {};
+      response.headers.forEach((value, key) => {
+        headersObj[key] = value;
+      });
+
       const responseWithMetadata = new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
         headers: {
-          ...Object.fromEntries(response.headers.entries()),
+          ...headersObj,
           'sw-cached-at': Date.now().toString(),
           'sw-cache-strategy': this.getCacheStrategy(config)
         }
