@@ -185,8 +185,30 @@ class ExerciseAPI {
   }
 
   // Exercise Templates
-  async getTemplates(): Promise<ExerciseTemplate[]> {
-    return this.request<ExerciseTemplate[]>('/exercises/templates')
+  async getTemplates(filters?: {
+    category?: string
+    difficulty?: string
+    search?: string
+    tag?: string
+    minDuration?: number
+    maxDuration?: number
+    ownOnly?: boolean
+    publicOnly?: boolean
+    limit?: number
+  }): Promise<ExerciseTemplate[]> {
+    const params = new URLSearchParams()
+    if (filters?.category) params.append('category', filters.category)
+    if (filters?.difficulty) params.append('difficulty', filters.difficulty)
+    if (filters?.search) params.append('search', filters.search)
+    if (filters?.tag) params.append('tag', filters.tag)
+    if (filters?.minDuration) params.append('minDuration', filters.minDuration.toString())
+    if (filters?.maxDuration) params.append('maxDuration', filters.maxDuration.toString())
+    if (filters?.ownOnly) params.append('ownOnly', 'true')
+    if (filters?.publicOnly) params.append('publicOnly', 'true')
+    if (filters?.limit) params.append('limit', filters.limit.toString())
+
+    const query = params.toString()
+    return this.request<ExerciseTemplate[]>(`/exercises/templates${query ? `?${query}` : ''}`)
   }
 
   async getTemplate(id: string): Promise<ExerciseTemplate> {
@@ -210,6 +232,16 @@ class ExerciseAPI {
   async deleteTemplate(id: string): Promise<void> {
     return this.request<void>(`/exercises/templates/${id}`, {
       method: 'DELETE',
+    })
+  }
+
+  async duplicateTemplate(id: string, newName?: string): Promise<ExerciseTemplate> {
+    const params = new URLSearchParams()
+    if (newName) params.append('newName', newName)
+
+    const query = params.toString()
+    return this.request<ExerciseTemplate>(`/exercises/templates/${id}/duplicate${query ? `?${query}` : ''}`, {
+      method: 'POST',
     })
   }
 

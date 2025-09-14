@@ -214,8 +214,13 @@ export interface ExerciseTemplate {
   userId: string
   name: string
   description?: string
-  exercises: TemplateExercise[]
+  category?: string
+  durationMinutes?: number
+  difficultyLevel?: string
   isPublic: boolean
+  exerciseData: string // JSON string containing exercise data
+  tags?: string // JSON string containing tags
+  usedCount?: number
   createdAt: string
   updatedAt: string
 }

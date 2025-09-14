@@ -1,0 +1,12 @@
+{
+  "/_not-found/page": "app/_not-found/page.js",
+  "/exercises/[id]/page": "app/exercises/[id]/page.js",
+  "/exercises/page": "app/exercises/page.js",
+  "/health/page": "app/health/page.js",
+  "/page": "app/page.js",
+  "/health/profile/page": "app/health/profile/page.js",
+  "/auth/login/page": "app/auth/login/page.js",
+  "/auth/register/page": "app/auth/register/page.js",
+  "/dashboard/page": "app/dashboard/page.js",
+  "/offline/page": "app/offline/page.js"
+}

@@ -3,21 +3,11 @@
 import React, { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Separator } from '@/components/ui/separator'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { AlertCircle, Clock, Copy, Edit, ExternalLink, Heart, Play, Plus, Search, Share, Star, Trash2, Users } from 'lucide-react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { exerciseAPI } from '@/lib/api/exercise'
 import { useExercise } from '@/hooks/useExercise'
-import { ExerciseTemplate, ExerciseCategory, TemplateExercise } from '@/types/exercise'
+import { ExerciseTemplate, TemplateExercise } from '@/types/exercise'
 
 interface ExerciseTemplatesProps {
   className?: string
@@ -50,66 +40,43 @@ export function ExerciseTemplates({ className }: ExerciseTemplatesProps) {
   const { exerciseTypes } = useExercise()
 
   const [templates, setTemplates] = useState<ExerciseTemplate[]>([])
-  const [popularTemplates, setPopularTemplates] = useState<ExerciseTemplate[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
-  const [difficultyFilter, setDifficultyFilter] = useState('all')
+  const [activeTab, setActiveTab] = useState<'my-templates' | 'public' | 'popular'>('my-templates')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [newTemplate, setNewTemplate] = useState<CreateTemplateData>(defaultTemplate)
-  const [activeTab, setActiveTab] = useState<'my-templates' | 'public' | 'popular'>('my-templates')
 
   useEffect(() => {
     loadTemplates()
-    loadPopularTemplates()
-  }, [activeTab, searchTerm, categoryFilter, difficultyFilter])
+  }, [activeTab, searchTerm, categoryFilter])
 
   const loadTemplates = async () => {
     try {
       setLoading(true)
       setError(null)
 
-      const params = new URLSearchParams()
-      if (searchTerm.trim()) params.append('search', searchTerm.trim())
-      if (categoryFilter !== 'all') params.append('category', categoryFilter)
-      if (difficultyFilter !== 'all') params.append('difficulty', difficultyFilter)
+      const filters: any = {}
+      if (searchTerm.trim()) filters.search = searchTerm.trim()
+      if (categoryFilter !== 'all') filters.category = categoryFilter
 
       switch (activeTab) {
         case 'my-templates':
-          params.append('ownOnly', 'true')
+          filters.ownOnly = true
           break
         case 'public':
-          params.append('publicOnly', 'true')
+          filters.publicOnly = true
           break
-        case 'popular':
-          // Handle separately
-          return
       }
 
-      const result = await exerciseAPI.getTemplates({
-        search: searchTerm.trim() || undefined,
-        category: categoryFilter !== 'all' ? categoryFilter as any : undefined,
-        difficulty: difficultyFilter !== 'all' ? difficultyFilter : undefined,
-        ownOnly: activeTab === 'my-templates',
-        publicOnly: activeTab === 'public'
-      })
-
+      const result = await exerciseAPI.getTemplates(filters)
       setTemplates(result)
     } catch (err) {
       setError('Failed to load templates')
       console.error('Error loading templates:', err)
     } finally {
       setLoading(false)
-    }
-  }
-
-  const loadPopularTemplates = async () => {
-    try {
-      const result = await exerciseAPI.getTemplates({ publicOnly: true, limit: 10 })
-      setPopularTemplates(result.sort((a, b) => (b.usedCount || 0) - (a.usedCount || 0)))
-    } catch (err) {
-      console.error('Error loading popular templates:', err)
     }
   }
 
@@ -124,6 +91,7 @@ export function ExerciseTemplates({ className }: ExerciseTemplatesProps) {
 
       const templateData = {
         ...newTemplate,
+        durationMinutes: newTemplate.durationMinutes || undefined,
         exerciseData: JSON.stringify({
           exercises: newTemplate.exercises,
           metadata: {
@@ -161,26 +129,6 @@ export function ExerciseTemplates({ className }: ExerciseTemplatesProps) {
     }
   }
 
-  const handleDuplicateTemplate = async (template: ExerciseTemplate) => {
-    try {
-      await exerciseAPI.duplicateTemplate(template.id, `${template.name} (Copy)`)
-      loadTemplates()
-    } catch (err) {
-      setError('Failed to duplicate template')
-      console.error('Error duplicating template:', err)
-    }
-  }
-
-  const handleDeleteTemplate = async (templateId: string) => {
-    try {
-      await exerciseAPI.deleteTemplate(templateId)
-      loadTemplates()
-    } catch (err) {
-      setError('Failed to delete template')
-      console.error('Error deleting template:', err)
-    }
-  }
-
   const addExerciseToTemplate = () => {
     if (exerciseTypes.length === 0) return
 
@@ -202,41 +150,6 @@ export function ExerciseTemplates({ className }: ExerciseTemplatesProps) {
     }))
   }
 
-  const removeExerciseFromTemplate = (exerciseId: string) => {
-    setNewTemplate(prev => ({
-      ...prev,
-      exercises: prev.exercises.filter(ex => ex.id !== exerciseId)
-    }))
-  }
-
-  const updateTemplateExercise = (exerciseId: string, field: keyof TemplateExercise, value: any) => {
-    setNewTemplate(prev => ({
-      ...prev,
-      exercises: prev.exercises.map(ex =>
-        ex.id === exerciseId ? { ...ex, [field]: value } : ex
-      )
-    }))
-  }
-
-  const getDifficultyColor = (difficulty: string) => {
-    switch (difficulty) {
-      case 'beginner': return 'bg-green-100 text-green-800'
-      case 'intermediate': return 'bg-yellow-100 text-yellow-800'
-      case 'advanced': return 'bg-red-100 text-red-800'
-      default: return 'bg-gray-100 text-gray-800'
-    }
-  }
-
-  const getCategoryColor = (category: string) => {
-    switch (category) {
-      case 'strength': return 'bg-blue-100 text-blue-800'
-      case 'cardio': return 'bg-orange-100 text-orange-800'
-      case 'flexibility': return 'bg-purple-100 text-purple-800'
-      case 'mixed': return 'bg-indigo-100 text-indigo-800'
-      default: return 'bg-gray-100 text-gray-800'
-    }
-  }
-
   const getTemplateExercises = (template: ExerciseTemplate): TemplateExercise[] => {
     try {
       const data = JSON.parse(template.exerciseData)
@@ -246,291 +159,235 @@ export function ExerciseTemplates({ className }: ExerciseTemplatesProps) {
     }
   }
 
-  const renderTemplateCard = (template: ExerciseTemplate) => {
-    const exercises = getTemplateExercises(template)
-
-    return (
-      <Card key={template.id} className="hover:shadow-md transition-shadow">
-        <CardHeader className="pb-3">
-          <div className="flex items-start justify-between">
-            <div className="flex-1">
-              <CardTitle className="text-lg">{template.name}</CardTitle>
-              <CardDescription className="mt-1">
-                {template.description || 'No description provided'}
-              </CardDescription>
-            </div>
-            <div className="flex gap-2 ml-4">
-              {template.isPublic && <Badge variant="secondary"><Users className="w-3 h-3 mr-1" />Public</Badge>}
-              <Badge className={getDifficultyColor(template.difficultyLevel || 'intermediate')}>
-                {template.difficultyLevel || 'intermediate'}
-              </Badge>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4 text-sm text-muted-foreground mt-2">
-            <div className="flex items-center gap-1">
-              <Clock className="w-4 h-4" />
-              {template.durationMinutes ? `${template.durationMinutes} min` : 'No estimate'}
-            </div>
-            <div className="flex items-center gap-1">
-              <Star className="w-4 h-4" />
-              {template.usedCount || 0} uses
-            </div>
-            <Badge variant="outline" className={getCategoryColor(template.category || 'mixed')}>
-              {template.category || 'mixed'}
-            </Badge>
-          </div>
-        </CardHeader>
-
-        <CardContent className="pt-0">
-          <div className="space-y-3">
-            <div>
-              <Label className="text-sm font-medium">Exercises ({exercises.length})</Label>
-              <div className="mt-1 space-y-1">
-                {exercises.slice(0, 3).map((exercise, idx) => (
-                  <div key={idx} className="text-sm text-muted-foreground">
-                    {exercise.exerciseType?.name || 'Unknown exercise'} - {exercise.defaultSets} sets
-                  </div>
-                ))}
-                {exercises.length > 3 && (
-                  <div className="text-sm text-muted-foreground">
-                    +{exercises.length - 3} more exercises
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="flex gap-2">
-              <Button
-                onClick={() => handleUseTemplate(template)}
-                className="flex-1"
-                size="sm"
-              >
-                <Play className="w-4 h-4 mr-1" />
-                Use Template
-              </Button>
-
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleDuplicateTemplate(template)}
-              >
-                <Copy className="w-4 h-4" />
-              </Button>
-
-              {template.userId === 'current-user' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleDeleteTemplate(template.id)}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
-
   return (
-    <div className={className}>
-      {error && (
-        <Alert className="mb-4">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+    <div className={`p-6 ${className}`}>
+      <div className="max-w-6xl mx-auto">
+        {error && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
+            {error}
+          </div>
+        )}
 
-      <div className="flex flex-col gap-4 mb-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-2xl font-bold">Exercise Templates</h2>
-          <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="w-4 h-4 mr-2" />
-                Create Template
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Create Exercise Template</DialogTitle>
-                <DialogDescription>
-                  Create a reusable workout template with exercises and settings
-                </DialogDescription>
-              </DialogHeader>
+        <div className="flex flex-col gap-4 mb-6">
+          <div className="flex items-center justify-between">
+            <h2 className="text-2xl font-bold">Exercise Templates</h2>
+            <Button onClick={() => setShowCreateModal(true)}>
+              Create Template
+            </Button>
+          </div>
+
+          <div className="flex gap-4 items-center">
+            <Input
+              placeholder="Search templates..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="max-w-sm"
+            />
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="px-3 py-2 border border-gray-300 rounded-md"
+            >
+              <option value="all">All Categories</option>
+              <option value="strength">Strength</option>
+              <option value="cardio">Cardio</option>
+              <option value="flexibility">Flexibility</option>
+              <option value="mixed">Mixed</option>
+            </select>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              onClick={() => setActiveTab('my-templates')}
+              className={`px-4 py-2 rounded-md ${
+                activeTab === 'my-templates'
+                  ? 'bg-blue-500 text-white'
+                  : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+              }`}
+            >
+              My Templates
+            </button>
+            <button
+              onClick={() => setActiveTab('public')}
+              className={`px-4 py-2 rounded-md ${
+                activeTab === 'public'
+                  ? 'bg-blue-500 text-white'
+                  : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+              }`}
+            >
+              Public Templates
+            </button>
+            <button
+              onClick={() => setActiveTab('popular')}
+              className={`px-4 py-2 rounded-md ${
+                activeTab === 'popular'
+                  ? 'bg-blue-500 text-white'
+                  : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+              }`}
+            >
+              Popular
+            </button>
+          </div>
+        </div>
+
+        {/* Create Template Modal */}
+        {showCreateModal && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-lg p-6 max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+              <h3 className="text-xl font-bold mb-4">Create Exercise Template</h3>
 
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="name">Template Name</Label>
-                    <Input
-                      id="name"
-                      value={newTemplate.name}
-                      onChange={(e) => setNewTemplate(prev => ({ ...prev, name: e.target.value }))}
-                      placeholder="e.g., Morning Strength Routine"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="category">Category</Label>
-                    <Select value={newTemplate.category} onValueChange={(value) => setNewTemplate(prev => ({ ...prev, category: value }))}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="strength">Strength</SelectItem>
-                        <SelectItem value="cardio">Cardio</SelectItem>
-                        <SelectItem value="flexibility">Flexibility</SelectItem>
-                        <SelectItem value="mixed">Mixed</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="difficulty">Difficulty</Label>
-                    <Select value={newTemplate.difficultyLevel} onValueChange={(value) => setNewTemplate(prev => ({ ...prev, difficultyLevel: value }))}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="beginner">Beginner</SelectItem>
-                        <SelectItem value="intermediate">Intermediate</SelectItem>
-                        <SelectItem value="advanced">Advanced</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label htmlFor="duration">Duration (minutes)</Label>
-                    <Input
-                      id="duration"
-                      type="number"
-                      value={newTemplate.durationMinutes || ''}
-                      onChange={(e) => setNewTemplate(prev => ({
-                        ...prev,
-                        durationMinutes: e.target.value ? parseInt(e.target.value) : null
-                      }))}
-                      placeholder="30"
-                    />
-                  </div>
+                <div>
+                  <Label htmlFor="name">Template Name</Label>
+                  <Input
+                    id="name"
+                    value={newTemplate.name}
+                    onChange={(e) => setNewTemplate(prev => ({ ...prev, name: e.target.value }))}
+                    placeholder="e.g., Morning Strength Routine"
+                  />
                 </div>
 
                 <div>
                   <Label htmlFor="description">Description</Label>
-                  <Textarea
+                  <textarea
                     id="description"
                     value={newTemplate.description}
                     onChange={(e) => setNewTemplate(prev => ({ ...prev, description: e.target.value }))}
                     placeholder="Describe your workout template..."
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                    rows={3}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="category">Category</Label>
+                    <select
+                      id="category"
+                      value={newTemplate.category}
+                      onChange={(e) => setNewTemplate(prev => ({ ...prev, category: e.target.value }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                    >
+                      <option value="strength">Strength</option>
+                      <option value="cardio">Cardio</option>
+                      <option value="flexibility">Flexibility</option>
+                      <option value="mixed">Mixed</option>
+                    </select>
+                  </div>
+                  <div>
+                    <Label htmlFor="difficulty">Difficulty</Label>
+                    <select
+                      id="difficulty"
+                      value={newTemplate.difficultyLevel}
+                      onChange={(e) => setNewTemplate(prev => ({ ...prev, difficultyLevel: e.target.value }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                    >
+                      <option value="beginner">Beginner</option>
+                      <option value="intermediate">Intermediate</option>
+                      <option value="advanced">Advanced</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="duration">Duration (minutes)</Label>
+                  <Input
+                    id="duration"
+                    type="number"
+                    value={newTemplate.durationMinutes || ''}
+                    onChange={(e) => setNewTemplate(prev => ({
+                      ...prev,
+                      durationMinutes: e.target.value ? parseInt(e.target.value) : null
+                    }))}
+                    placeholder="30"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <Label>Exercises</Label>
-                    <Button type="button" variant="outline" size="sm" onClick={addExerciseToTemplate}>
-                      <Plus className="w-4 h-4 mr-1" />
+                    <Button type="button" onClick={addExerciseToTemplate}>
                       Add Exercise
                     </Button>
                   </div>
 
-                  <ScrollArea className="h-64 border rounded p-4">
+                  <div className="max-h-64 overflow-y-auto border rounded p-4 space-y-2">
                     {newTemplate.exercises.length === 0 ? (
-                      <p className="text-muted-foreground text-center">No exercises added yet</p>
+                      <p className="text-gray-500 text-center">No exercises added yet</p>
                     ) : (
-                      <div className="space-y-3">
-                        {newTemplate.exercises.map((exercise, idx) => (
-                          <div key={exercise.id} className="border rounded p-3 space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="font-medium">Exercise {idx + 1}</span>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => removeExerciseFromTemplate(exercise.id)}
+                      newTemplate.exercises.map((exercise, idx) => (
+                        <div key={exercise.id} className="border rounded p-3 bg-gray-50">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="font-medium">Exercise {idx + 1}</span>
+                            <button
+                              type="button"
+                              onClick={() => setNewTemplate(prev => ({
+                                ...prev,
+                                exercises: prev.exercises.filter(ex => ex.id !== exercise.id)
+                              }))}
+                              className="text-red-500 hover:text-red-700"
+                            >
+                              Remove
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-sm">
+                            <div>
+                              <Label className="text-xs">Exercise Type</Label>
+                              <select
+                                value={exercise.exerciseTypeId}
+                                onChange={(e) => {
+                                  const selectedType = exerciseTypes.find(t => t.id === e.target.value)
+                                  if (selectedType) {
+                                    setNewTemplate(prev => ({
+                                      ...prev,
+                                      exercises: prev.exercises.map(ex =>
+                                        ex.id === exercise.id
+                                          ? { ...ex, exerciseTypeId: e.target.value, exerciseType: selectedType }
+                                          : ex
+                                      )
+                                    }))
+                                  }
+                                }}
+                                className="w-full px-2 py-1 border border-gray-300 rounded text-xs"
                               >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
+                                {exerciseTypes.map(type => (
+                                  <option key={type.id} value={type.id}>
+                                    {type.name}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
-
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <Label className="text-xs">Exercise Type</Label>
-                                <Select
-                                  value={exercise.exerciseTypeId}
-                                  onValueChange={(value) => {
-                                    const selectedType = exerciseTypes.find(t => t.id === value)
-                                    if (selectedType) {
-                                      updateTemplateExercise(exercise.id, 'exerciseTypeId', value)
-                                      updateTemplateExercise(exercise.id, 'exerciseType', selectedType)
-                                    }
-                                  }}
-                                >
-                                  <SelectTrigger className="h-8">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {exerciseTypes.map(type => (
-                                      <SelectItem key={type.id} value={type.id}>
-                                        {type.name}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <div>
-                                <Label className="text-xs">Sets</Label>
-                                <Input
-                                  type="number"
-                                  className="h-8"
-                                  value={exercise.defaultSets}
-                                  onChange={(e) => updateTemplateExercise(exercise.id, 'defaultSets', parseInt(e.target.value) || 1)}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-2">
-                              <div>
-                                <Label className="text-xs">Reps</Label>
-                                <Input
-                                  type="number"
-                                  className="h-8"
-                                  value={exercise.defaultReps}
-                                  onChange={(e) => updateTemplateExercise(exercise.id, 'defaultReps', parseInt(e.target.value) || 1)}
-                                />
-                              </div>
-                              <div>
-                                <Label className="text-xs">Weight (kg)</Label>
-                                <Input
-                                  type="number"
-                                  className="h-8"
-                                  value={exercise.defaultWeight || ''}
-                                  onChange={(e) => updateTemplateExercise(exercise.id, 'defaultWeight', e.target.value ? parseFloat(e.target.value) : undefined)}
-                                />
-                              </div>
-                              <div>
-                                <Label className="text-xs">Rest (sec)</Label>
-                                <Input
-                                  type="number"
-                                  className="h-8"
-                                  value={exercise.defaultRestTime || ''}
-                                  onChange={(e) => updateTemplateExercise(exercise.id, 'defaultRestTime', e.target.value ? parseInt(e.target.value) : undefined)}
-                                />
-                              </div>
+                            <div>
+                              <Label className="text-xs">Sets</Label>
+                              <Input
+                                type="number"
+                                className="h-8 text-xs"
+                                value={exercise.defaultSets}
+                                onChange={(e) => setNewTemplate(prev => ({
+                                  ...prev,
+                                  exercises: prev.exercises.map(ex =>
+                                    ex.id === exercise.id
+                                      ? { ...ex, defaultSets: parseInt(e.target.value) || 1 }
+                                      : ex
+                                  )
+                                }))}
+                              />
                             </div>
                           </div>
-                        ))}
-                      </div>
+                        </div>
+                      ))
                     )}
-                  </ScrollArea>
+                  </div>
                 </div>
 
                 <div className="flex justify-end gap-2">
-                  <Button variant="outline" onClick={() => setShowCreateModal(false)}>
+                  <Button
+                    type="button"
+                    onClick={() => setShowCreateModal(false)}
+                    className="bg-gray-500 hover:bg-gray-600"
+                  >
                     Cancel
                   </Button>
                   <Button onClick={handleCreateTemplate}>
@@ -538,120 +395,134 @@ export function ExerciseTemplates({ className }: ExerciseTemplatesProps) {
                   </Button>
                 </div>
               </div>
-            </DialogContent>
-          </Dialog>
-        </div>
-
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-2">
-            <Search className="w-4 h-4 text-muted-foreground" />
-            <Input
-              placeholder="Search templates..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-64"
-            />
-          </div>
-
-          <div className="flex gap-2">
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                <SelectItem value="strength">Strength</SelectItem>
-                <SelectItem value="cardio">Cardio</SelectItem>
-                <SelectItem value="flexibility">Flexibility</SelectItem>
-                <SelectItem value="mixed">Mixed</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
-              <SelectTrigger className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Levels</SelectItem>
-                <SelectItem value="beginner">Beginner</SelectItem>
-                <SelectItem value="intermediate">Intermediate</SelectItem>
-                <SelectItem value="advanced">Advanced</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </div>
-
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as any)} className="w-full">
-        <TabsList>
-          <TabsTrigger value="my-templates">My Templates</TabsTrigger>
-          <TabsTrigger value="public">Public Templates</TabsTrigger>
-          <TabsTrigger value="popular">Popular</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="my-templates" className="mt-6">
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[...Array(6)].map((_, i) => (
-                <Card key={i} className="animate-pulse">
-                  <CardHeader>
-                    <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-                    <div className="h-3 bg-gray-200 rounded w-1/2"></div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-2">
-                      <div className="h-3 bg-gray-200 rounded"></div>
-                      <div className="h-3 bg-gray-200 rounded w-2/3"></div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
             </div>
-          ) : templates.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="max-w-md mx-auto">
-                <h3 className="text-lg font-medium mb-2">No templates yet</h3>
-                <p className="text-muted-foreground mb-4">
-                  Create your first workout template to get started
-                </p>
+          </div>
+        )}
+
+        {/* Templates Grid */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="border rounded-lg p-4 animate-pulse">
+                <div className="h-4 bg-gray-200 rounded w-3/4 mb-2"></div>
+                <div className="h-3 bg-gray-200 rounded w-1/2 mb-4"></div>
+                <div className="space-y-2">
+                  <div className="h-3 bg-gray-200 rounded"></div>
+                  <div className="h-3 bg-gray-200 rounded w-2/3"></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : templates.length === 0 ? (
+          <div className="text-center py-12">
+            <div className="max-w-md mx-auto">
+              <h3 className="text-lg font-medium mb-2">No templates found</h3>
+              <p className="text-gray-500 mb-4">
+                {activeTab === 'my-templates'
+                  ? "Create your first workout template to get started"
+                  : "No templates available in this category"
+                }
+              </p>
+              {activeTab === 'my-templates' && (
                 <Button onClick={() => setShowCreateModal(true)}>
-                  <Plus className="w-4 h-4 mr-2" />
                   Create Template
                 </Button>
-              </div>
+              )}
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {templates.map(renderTemplateCard)}
-            </div>
-          )}
-        </TabsContent>
-
-        <TabsContent value="public" className="mt-6">
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[...Array(6)].map((_, i) => (
-                <Card key={i} className="animate-pulse">
-                  <CardHeader>
-                    <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-                    <div className="h-3 bg-gray-200 rounded w-1/2"></div>
-                  </CardHeader>
-                </Card>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {templates.map(renderTemplateCard)}
-            </div>
-          )}
-        </TabsContent>
-
-        <TabsContent value="popular" className="mt-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {popularTemplates.map(renderTemplateCard)}
           </div>
-        </TabsContent>
-      </Tabs>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {templates.map(template => {
+              const exercises = getTemplateExercises(template)
+              return (
+                <div key={template.id} className="border rounded-lg p-4 hover:shadow-md transition-shadow">
+                  <div className="flex items-start justify-between mb-2">
+                    <div className="flex-1">
+                      <h3 className="text-lg font-semibold">{template.name}</h3>
+                      <p className="text-gray-600 text-sm">
+                        {template.description || 'No description provided'}
+                      </p>
+                    </div>
+                    <div className="flex gap-2 ml-4">
+                      {template.isPublic && (
+                        <span className="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded">
+                          Public
+                        </span>
+                      )}
+                      <span className={`text-xs px-2 py-1 rounded ${
+                        template.difficultyLevel === 'beginner' ? 'bg-green-100 text-green-800' :
+                        template.difficultyLevel === 'intermediate' ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-red-100 text-red-800'
+                      }`}>
+                        {template.difficultyLevel || 'intermediate'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 text-sm text-gray-500 mb-3">
+                    <span>
+                      ⏱️ {template.durationMinutes ? `${template.durationMinutes} min` : 'No estimate'}
+                    </span>
+                    <span>
+                      ⭐ {template.usedCount || 0} uses
+                    </span>
+                    <span className={`px-2 py-1 rounded text-xs ${
+                      template.category === 'strength' ? 'bg-blue-100 text-blue-800' :
+                      template.category === 'cardio' ? 'bg-orange-100 text-orange-800' :
+                      template.category === 'flexibility' ? 'bg-purple-100 text-purple-800' :
+                      'bg-indigo-100 text-indigo-800'
+                    }`}>
+                      {template.category || 'mixed'}
+                    </span>
+                  </div>
+
+                  <div className="mb-4">
+                    <Label className="text-sm font-medium">Exercises ({exercises.length})</Label>
+                    <div className="mt-1 space-y-1">
+                      {exercises.slice(0, 3).map((exercise, idx) => (
+                        <div key={idx} className="text-sm text-gray-600">
+                          {exercise.exerciseType?.name || 'Unknown exercise'} - {exercise.defaultSets} sets
+                        </div>
+                      ))}
+                      {exercises.length > 3 && (
+                        <div className="text-sm text-gray-600">
+                          +{exercises.length - 3} more exercises
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="border-t pt-3">
+                    <div className="flex gap-2">
+                      <Button
+                        onClick={() => handleUseTemplate(template)}
+                        className="flex-1"
+                        size="sm"
+                      >
+                        Use Template
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await exerciseAPI.duplicateTemplate(template.id, `${template.name} (Copy)`)
+                            loadTemplates()
+                          } catch (err) {
+                            setError('Failed to duplicate template')
+                          }
+                        }}
+                      >
+                        Copy
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
