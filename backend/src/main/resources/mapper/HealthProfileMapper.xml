@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.HealthProfileMapper">
+
+    <!-- Result Map for HealthProfile -->
+    <resultMap id="HealthProfileResultMap" type="com.sportapp.entity.HealthProfile">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="birth_date" property="birthDate"/>
+        <result column="gender" property="gender"/>
+        <result column="height_cm" property="heightCm"/>
+        <result column="activity_level" property="activityLevel"/>
+        <result column="emergency_contact_name" property="emergencyContactName"/>
+        <result column="emergency_contact_phone" property="emergencyContactPhone"/>
+        <result column="emergency_contact_relationship" property="emergencyContactRelationship"/>
+        <result column="medical_conditions" property="medicalConditions"/>
+        <result column="allergies" property="allergies"/>
+        <result column="medications" property="medications"/>
+        <result column="doctor_name" property="doctorName"/>
+        <result column="doctor_phone" property="doctorPhone"/>
+        <result column="doctor_email" property="doctorEmail"/>
+        <result column="blood_type" property="bloodType"/>
+        <result column="insurance_provider" property="insuranceProvider"/>
+        <result column="insurance_policy_number" property="insurancePolicyNumber"/>
+        <result column="fitness_goals" property="fitnessGoals"/>
+        <result column="health_notes" property="healthNotes"/>
+        <result column="preferred_units" property="preferredUnits"/>
+        <result column="data_sharing_consent" property="dataSharingConsent"/>
+        <result column="last_physical_exam" property="lastPhysicalExam"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Get complete profile with computed fields -->
+    <select id="getCompleteProfile" resultType="Map">
+        SELECT
+            hp.*,
+            CASE
+                WHEN birth_date IS NOT NULL THEN (JULIANDAY('now') - JULIANDAY(birth_date)) / 365.25
+                ELSE NULL
+            END as age,
+            CASE
+                WHEN last_physical_exam IS NOT NULL THEN JULIANDAY('now') - JULIANDAY(last_physical_exam)
+                ELSE NULL
+            END as days_since_physical,
+            (CASE WHEN birth_date IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN gender IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN height_cm IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN emergency_contact_name IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN doctor_name IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN medical_conditions IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN allergies IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN medications IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN blood_type IS NOT NULL THEN 1 ELSE 0 END +
+             CASE WHEN insurance_provider IS NOT NULL THEN 1 ELSE 0 END) * 10 as completeness_percentage
+        FROM health_profiles hp
+        WHERE hp.user_id = #{userId}
+        AND hp.deleted = 0
+    </select>
+
+    <!-- Find profiles missing critical information -->
+    <select id="findProfilesMissingCriticalInfo" resultMap="HealthProfileResultMap">
+        SELECT * FROM health_profiles
+        WHERE deleted = 0
+        AND (emergency_contact_name IS NULL
+             OR emergency_contact_phone IS NULL
+             OR medical_conditions IS NULL
+             OR allergies IS NULL
+             OR blood_type IS NULL)
+        ORDER BY created_at DESC
+    </select>
+
+    <!-- Update profile section by section -->
+    <update id="updateBasicInfo">
+        UPDATE health_profiles
+        SET birth_date = #{birthDate},
+            gender = #{gender},
+            height_cm = #{heightCm},
+            activity_level = #{activityLevel},
+            preferred_units = #{preferredUnits},
+            updated_at = datetime('now')
+        WHERE user_id = #{userId}
+        AND deleted = 0
+    </update>
+
+    <!-- Batch update preferred units for multiple users -->
+    <update id="batchUpdatePreferredUnits">
+        UPDATE health_profiles
+        SET preferred_units = #{newUnits},
+            updated_at = datetime('now')
+        WHERE user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+        AND deleted = 0
+    </update>
+
+    <!-- Get profiles needing data updates -->
+    <select id="getProfilesNeedingUpdates" resultType="Map">
+        SELECT
+            user_id,
+            last_physical_exam,
+            CASE
+                WHEN last_physical_exam IS NULL THEN 'never'
+                WHEN last_physical_exam < date('now', '-2 years') THEN 'overdue'
+                WHEN last_physical_exam < date('now', '-1 year') THEN 'due_soon'
+                ELSE 'current'
+            END as physical_exam_status,
+            updated_at,
+            CASE
+                WHEN updated_at < datetime('now', '-6 months') THEN 'stale'
+                ELSE 'current'
+            END as profile_freshness
+        FROM health_profiles
+        WHERE deleted = 0
+        AND (last_physical_exam IS NULL
+             OR last_physical_exam < date('now', '-1 year')
+             OR updated_at < datetime('now', '-6 months'))
+        ORDER BY last_physical_exam ASC NULLS FIRST
+    </select>
+
+    <!-- Get demographic statistics -->
+    <select id="getDemographicStats" resultType="Map">
+        SELECT
+            COUNT(*) as total_profiles,
+            COUNT(CASE WHEN gender = 'male' THEN 1 END) as male_count,
+            COUNT(CASE WHEN gender = 'female' THEN 1 END) as female_count,
+            COUNT(CASE WHEN gender = 'other' THEN 1 END) as other_gender_count,
+            AVG(CASE WHEN birth_date IS NOT NULL THEN (JULIANDAY('now') - JULIANDAY(birth_date)) / 365.25 END) as average_age,
+            AVG(height_cm) as average_height,
+            COUNT(CASE WHEN activity_level = 'sedentary' THEN 1 END) as sedentary_count,
+            COUNT(CASE WHEN activity_level = 'lightly_active' THEN 1 END) as lightly_active_count,
+            COUNT(CASE WHEN activity_level = 'moderately_active' THEN 1 END) as moderately_active_count,
+            COUNT(CASE WHEN activity_level = 'very_active' THEN 1 END) as very_active_count,
+            COUNT(CASE WHEN activity_level = 'extra_active' THEN 1 END) as extra_active_count
+        FROM health_profiles
+        WHERE deleted = 0
+    </select>
+
+    <!-- Find profiles by age range -->
+    <select id="findProfilesByAgeRange" resultMap="HealthProfileResultMap">
+        SELECT * FROM health_profiles
+        WHERE deleted = 0
+        AND birth_date IS NOT NULL
+        AND (JULIANDAY('now') - JULIANDAY(birth_date)) / 365.25 BETWEEN #{minAge} AND #{maxAge}
+        ORDER BY birth_date
+    </select>
+
+    <!-- Update emergency contact for multiple profiles -->
+    <update id="batchUpdateEmergencyContact">
+        UPDATE health_profiles
+        SET emergency_contact_name = #{contactName},
+            emergency_contact_phone = #{contactPhone},
+            emergency_contact_relationship = #{relationship},
+            updated_at = datetime('now')
+        WHERE user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+        AND deleted = 0
+    </update>
+
+    <!-- Get BMI calculation data with profile info -->
+    <select id="getBMIDataWithProfile" resultType="Map">
+        SELECT
+            hp.user_id,
+            hp.height_cm,
+            hp.gender,
+            hp.birth_date,
+            hp.activity_level,
+            (JULIANDAY('now') - JULIANDAY(hp.birth_date)) / 365.25 as age,
+            hm.value as weight,
+            hm.recorded_at as weight_recorded_at,
+            CASE
+                WHEN hp.height_cm IS NOT NULL AND hm.value IS NOT NULL THEN
+                    hm.value / POWER(hp.height_cm / 100.0, 2)
+                ELSE NULL
+            END as bmi
+        FROM health_profiles hp
+        LEFT JOIN (
+            SELECT user_id, value, recorded_at,
+                   ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY recorded_at DESC) as rn
+            FROM health_metrics
+            WHERE metric_type = 'weight' AND deleted = 0
+        ) hm ON hp.user_id = hm.user_id AND hm.rn = 1
+        WHERE hp.user_id = #{userId}
+        AND hp.deleted = 0
+    </select>
+
+    <!-- Archive old profile versions -->
+    <update id="archiveOldProfiles">
+        UPDATE health_profiles
+        SET deleted = 1, updated_at = datetime('now')
+        WHERE updated_at < datetime('now', '-' || #{retentionYears} || ' years')
+        AND deleted = 0
+    </update>
+
+</mapper>

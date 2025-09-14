@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.HealthMetricMapper">
+
+    <!-- Result Map for HealthMetric -->
+    <resultMap id="HealthMetricResultMap" type="com.sportapp.entity.HealthMetric">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="metric_type" property="metricType"/>
+        <result column="metric_name" property="metricName"/>
+        <result column="value" property="value"/>
+        <result column="value_secondary" property="valueSecondary"/>
+        <result column="unit" property="unit"/>
+        <result column="recorded_at" property="recordedAt"/>
+        <result column="notes" property="notes"/>
+        <result column="device_source" property="deviceSource"/>
+        <result column="quality_rating" property="qualityRating"/>
+        <result column="context" property="context"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Find health metrics with multiple filters -->
+    <select id="findWithFilters" resultMap="HealthMetricResultMap">
+        SELECT * FROM health_metrics
+        WHERE user_id = #{userId}
+        AND deleted = 0
+        <if test="metricTypes != null and !metricTypes.isEmpty()">
+            AND metric_type IN
+            <foreach collection="metricTypes" item="type" open="(" separator="," close=")">
+                #{type}
+            </foreach>
+        </if>
+        <if test="startDate != null">
+            AND recorded_at >= #{startDate}
+        </if>
+        <if test="endDate != null">
+            AND recorded_at <= #{endDate}
+        </if>
+        <if test="deviceSource != null and deviceSource != ''">
+            AND device_source = #{deviceSource}
+        </if>
+        <if test="minQualityRating != null">
+            AND quality_rating >= #{minQualityRating}
+        </if>
+        <if test="searchTerm != null and searchTerm != ''">
+            AND (LOWER(notes) LIKE LOWER(CONCAT('%', #{searchTerm}, '%'))
+                 OR LOWER(metric_name) LIKE LOWER(CONCAT('%', #{searchTerm}, '%')))
+        </if>
+        ORDER BY recorded_at DESC
+    </select>
+
+    <!-- Batch insert health metrics -->
+    <insert id="batchInsert">
+        INSERT INTO health_metrics (user_id, metric_type, metric_name, value, value_secondary, unit, recorded_at,
+                                   notes, device_source, quality_rating, context, created_at, updated_at)
+        VALUES
+        <foreach collection="metrics" item="item" separator=",">
+            (#{item.userId}, #{item.metricType}, #{item.metricName}, #{item.value}, #{item.valueSecondary},
+             #{item.unit}, #{item.recordedAt}, #{item.notes}, #{item.deviceSource}, #{item.qualityRating},
+             #{item.context}, datetime('now'), datetime('now'))
+        </foreach>
+    </insert>
+
+    <!-- Get metric value changes over time -->
+    <select id="getMetricValueChanges" resultType="Map">
+        SELECT
+            recorded_at,
+            value as current_value,
+            value_secondary as current_value_secondary,
+            LAG(value) OVER (ORDER BY recorded_at) as previous_value,
+            LAG(value_secondary) OVER (ORDER BY recorded_at) as previous_value_secondary,
+            (value - LAG(value) OVER (ORDER BY recorded_at)) as change_value,
+            (value_secondary - LAG(value_secondary) OVER (ORDER BY recorded_at)) as change_value_secondary
+        FROM health_metrics
+        WHERE user_id = #{userId}
+        AND metric_type = #{metricType}
+        AND recorded_at BETWEEN #{startDate} AND #{endDate}
+        AND deleted = 0
+        ORDER BY recorded_at
+    </select>
+
+    <!-- Find metrics needing attention (outliers) -->
+    <select id="findOutliers" resultMap="HealthMetricResultMap">
+        WITH metric_stats AS (
+            SELECT
+                AVG(value) as avg_value,
+                (AVG(value * value) - AVG(value) * AVG(value)) as variance
+            FROM health_metrics
+            WHERE user_id = #{userId}
+            AND metric_type = #{metricType}
+            AND recorded_at >= datetime('now', '-90 days')
+            AND deleted = 0
+        )
+        SELECT hm.* FROM health_metrics hm, metric_stats ms
+        WHERE hm.user_id = #{userId}
+        AND hm.metric_type = #{metricType}
+        AND hm.deleted = 0
+        AND (hm.value > (ms.avg_value + 2 * sqrt(ms.variance))
+             OR hm.value < (ms.avg_value - 2 * sqrt(ms.variance)))
+        ORDER BY hm.recorded_at DESC
+    </select>
+
+    <!-- Get correlation data between two metrics -->
+    <select id="getMetricCorrelationData" resultType="Map">
+        SELECT
+            h1.recorded_at,
+            h1.value as metric1_value,
+            h2.value as metric2_value
+        FROM health_metrics h1
+        INNER JOIN health_metrics h2 ON date(h1.recorded_at) = date(h2.recorded_at)
+        WHERE h1.user_id = #{userId}
+        AND h2.user_id = #{userId}
+        AND h1.metric_type = #{metricType1}
+        AND h2.metric_type = #{metricType2}
+        AND h1.deleted = 0
+        AND h2.deleted = 0
+        AND h1.recorded_at BETWEEN #{startDate} AND #{endDate}
+        ORDER BY h1.recorded_at
+    </select>
+
+    <!-- Get metric percentile rankings -->
+    <select id="getMetricPercentiles" resultType="Map">
+        SELECT
+            metric_type,
+            value,
+            PERCENT_RANK() OVER (PARTITION BY metric_type ORDER BY value) * 100 as percentile_rank
+        FROM health_metrics
+        WHERE user_id = #{userId}
+        AND metric_type = #{metricType}
+        AND recorded_at >= datetime('now', '-1 year')
+        AND deleted = 0
+        ORDER BY recorded_at DESC
+        LIMIT 1
+    </select>
+
+    <!-- Find gaps in metric recording -->
+    <select id="findRecordingGaps" resultType="Map">
+        SELECT
+            metric_type,
+            date(recorded_at) as record_date,
+            date(recorded_at, '+1 day') as next_expected_date,
+            (SELECT MIN(date(recorded_at))
+             FROM health_metrics h2
+             WHERE h2.user_id = #{userId}
+             AND h2.metric_type = h1.metric_type
+             AND h2.recorded_at > h1.recorded_at
+             AND h2.deleted = 0) as next_actual_date,
+            JULIANDAY((SELECT MIN(date(recorded_at))
+                      FROM health_metrics h2
+                      WHERE h2.user_id = #{userId}
+                      AND h2.metric_type = h1.metric_type
+                      AND h2.recorded_at > h1.recorded_at
+                      AND h2.deleted = 0)) -
+            JULIANDAY(date(recorded_at, '+1 day')) as gap_days
+        FROM health_metrics h1
+        WHERE h1.user_id = #{userId}
+        AND h1.metric_type = #{metricType}
+        AND h1.recorded_at >= datetime('now', '-90 days')
+        AND h1.deleted = 0
+        HAVING gap_days > 1
+        ORDER BY h1.recorded_at DESC
+    </select>
+
+    <!-- Get moving averages for smoothed data -->
+    <select id="getMovingAverages" resultType="Map">
+        SELECT
+            recorded_at,
+            value,
+            AVG(value) OVER (ORDER BY recorded_at ROWS BETWEEN #{windowSize-1} PRECEDING AND CURRENT ROW) as moving_average,
+            MIN(value) OVER (ORDER BY recorded_at ROWS BETWEEN #{windowSize-1} PRECEDING AND CURRENT ROW) as moving_min,
+            MAX(value) OVER (ORDER BY recorded_at ROWS BETWEEN #{windowSize-1} PRECEDING AND CURRENT ROW) as moving_max
+        FROM health_metrics
+        WHERE user_id = #{userId}
+        AND metric_type = #{metricType}
+        AND recorded_at BETWEEN #{startDate} AND #{endDate}
+        AND deleted = 0
+        ORDER BY recorded_at
+    </select>
+
+    <!-- Update multiple metrics in batch -->
+    <update id="batchUpdateDeviceSource">
+        UPDATE health_metrics
+        SET device_source = #{newDeviceSource}, updated_at = datetime('now')
+        WHERE user_id = #{userId}
+        AND device_source = #{oldDeviceSource}
+        AND deleted = 0
+    </update>
+
+    <!-- Delete old metrics (cleanup) -->
+    <delete id="deleteOldMetrics">
+        UPDATE health_metrics
+        SET deleted = 1, updated_at = datetime('now')
+        WHERE user_id = #{userId}
+        AND recorded_at < datetime('now', '-' || #{retentionDays} || ' days')
+        AND deleted = 0
+    </delete>
+
+</mapper>

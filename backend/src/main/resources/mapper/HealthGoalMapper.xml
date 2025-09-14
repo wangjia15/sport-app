@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.HealthGoalMapper">
+
+    <!-- Result Map for HealthGoal -->
+    <resultMap id="HealthGoalResultMap" type="com.sportapp.entity.HealthGoal">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="goal_type" property="goalType"/>
+        <result column="title" property="title"/>
+        <result column="description" property="description"/>
+        <result column="target_value" property="targetValue"/>
+        <result column="target_value_secondary" property="targetValueSecondary"/>
+        <result column="current_value" property="currentValue"/>
+        <result column="current_value_secondary" property="currentValueSecondary"/>
+        <result column="unit" property="unit"/>
+        <result column="start_date" property="startDate"/>
+        <result column="target_date" property="targetDate"/>
+        <result column="status" property="status"/>
+        <result column="priority" property="priority"/>
+        <result column="reminder_frequency" property="reminderFrequency"/>
+        <result column="reminder_time" property="reminderTime"/>
+        <result column="milestone_values" property="milestoneValues"/>
+        <result column="achieved_milestones" property="achievedMilestones"/>
+        <result column="notes" property="notes"/>
+        <result column="is_public" property="isPublic"/>
+        <result column="completion_percentage" property="completionPercentage"/>
+        <result column="last_updated_value" property="lastUpdatedValue"/>
+        <result column="completed_at" property="completedAt"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Find goals with computed progress metrics -->
+    <select id="findGoalsWithProgress" resultType="Map">
+        SELECT
+            hg.*,
+            CASE
+                WHEN hg.target_date IS NOT NULL THEN
+                    CASE
+                        WHEN date('now') > hg.target_date THEN 'overdue'
+                        WHEN date('now', '+7 days') >= hg.target_date THEN 'due_soon'
+                        ELSE 'on_track'
+                    END
+                ELSE 'no_deadline'
+            END as deadline_status,
+            CASE
+                WHEN hg.start_date IS NOT NULL AND hg.target_date IS NOT NULL THEN
+                    (JULIANDAY('now') - JULIANDAY(hg.start_date)) /
+                    (JULIANDAY(hg.target_date) - JULIANDAY(hg.start_date)) * 100.0
+                ELSE NULL
+            END as time_elapsed_percentage,
+            CASE
+                WHEN hg.completion_percentage IS NOT NULL AND
+                     hg.start_date IS NOT NULL AND hg.target_date IS NOT NULL THEN
+                    CASE
+                        WHEN (JULIANDAY('now') - JULIANDAY(hg.start_date)) /
+                             (JULIANDAY(hg.target_date) - JULIANDAY(hg.start_date)) > 0 THEN
+                            hg.completion_percentage /
+                            ((JULIANDAY('now') - JULIANDAY(hg.start_date)) /
+                             (JULIANDAY(hg.target_date) - JULIANDAY(hg.start_date)) * 100.0)
+                        ELSE hg.completion_percentage
+                    END
+                ELSE NULL
+            END as progress_vs_time_ratio
+        FROM health_goals hg
+        WHERE hg.user_id = #{userId}
+        AND hg.deleted = 0
+        <if test="status != null and status != ''">
+            AND hg.status = #{status}
+        </if>
+        ORDER BY hg.priority ASC, hg.target_date ASC
+    </select>
+
+    <!-- Find goals with related metrics -->
+    <select id="findGoalsWithLatestMetrics" resultType="Map">
+        SELECT
+            hg.*,
+            hm.value as latest_metric_value,
+            hm.value_secondary as latest_metric_value_secondary,
+            hm.recorded_at as latest_metric_date,
+            hm.quality_rating as latest_metric_quality
+        FROM health_goals hg
+        LEFT JOIN (
+            SELECT user_id, metric_type, value, value_secondary, recorded_at, quality_rating,
+                   ROW_NUMBER() OVER (PARTITION BY user_id, metric_type ORDER BY recorded_at DESC) as rn
+            FROM health_metrics
+            WHERE deleted = 0
+        ) hm ON hg.user_id = hm.user_id AND hg.goal_type = hm.metric_type AND hm.rn = 1
+        WHERE hg.user_id = #{userId}
+        AND hg.deleted = 0
+        <if test="goalType != null and goalType != ''">
+            AND hg.goal_type = #{goalType}
+        </if>
+        ORDER BY hg.priority ASC, hg.created_at DESC
+    </select>
+
+    <!-- Batch update goal completion percentages -->
+    <update id="batchUpdateCompletionPercentages">
+        UPDATE health_goals
+        SET completion_percentage = CASE id
+            <foreach collection="goalUpdates" item="update" separator=" ">
+                WHEN #{update.goalId} THEN #{update.completionPercentage}
+            </foreach>
+            ELSE completion_percentage
+        END,
+        updated_at = datetime('now')
+        WHERE id IN
+        <foreach collection="goalUpdates" item="update" open="(" separator="," close=")">
+            #{update.goalId}
+        </foreach>
+        AND deleted = 0
+    </update>
+
+    <!-- Find stagnant goals (no progress in X days) -->
+    <select id="findStagnantGoals" resultMap="HealthGoalResultMap">
+        SELECT * FROM health_goals
+        WHERE user_id = #{userId}
+        AND status = 'active'
+        AND (last_updated_value IS NULL
+             OR last_updated_value < datetime('now', '-' || #{stagnantDays} || ' days'))
+        AND created_at < datetime('now', '-' || #{stagnantDays} || ' days')
+        AND deleted = 0
+        ORDER BY COALESCE(last_updated_value, created_at) ASC
+    </select>
+
+    <!-- Get goal achievement timeline -->
+    <select id="getGoalAchievementTimeline" resultType="Map">
+        SELECT
+            hg.id,
+            hg.title,
+            hg.goal_type,
+            hg.start_date,
+            hg.target_date,
+            hg.completed_at,
+            CASE
+                WHEN hg.completed_at IS NOT NULL AND hg.target_date IS NOT NULL THEN
+                    JULIANDAY(hg.completed_at) - JULIANDAY(hg.target_date)
+                ELSE NULL
+            END as days_vs_target,
+            CASE
+                WHEN hg.completed_at IS NOT NULL AND hg.start_date IS NOT NULL THEN
+                    JULIANDAY(hg.completed_at) - JULIANDAY(hg.start_date)
+                ELSE NULL
+            END as total_days_taken
+        FROM health_goals hg
+        WHERE hg.user_id = #{userId}
+        AND hg.status = 'completed'
+        AND hg.deleted = 0
+        ORDER BY hg.completed_at DESC
+    </select>
+
+    <!-- Find goals with conflicting targets -->
+    <select id="findConflictingGoals" resultType="Map">
+        SELECT
+            g1.id as goal1_id,
+            g1.title as goal1_title,
+            g1.goal_type as goal1_type,
+            g2.id as goal2_id,
+            g2.title as goal2_title,
+            g2.goal_type as goal2_type,
+            'same_target_different_values' as conflict_type
+        FROM health_goals g1
+        JOIN health_goals g2 ON g1.user_id = g2.user_id
+                               AND g1.goal_type = g2.goal_type
+                               AND g1.id != g2.id
+                               AND g1.target_value != g2.target_value
+        WHERE g1.user_id = #{userId}
+        AND g1.status = 'active'
+        AND g2.status = 'active'
+        AND g1.deleted = 0
+        AND g2.deleted = 0
+
+        UNION
+
+        SELECT
+            g1.id as goal1_id,
+            g1.title as goal1_title,
+            g1.goal_type as goal1_type,
+            g2.id as goal2_id,
+            g2.title as goal2_title,
+            g2.goal_type as goal2_type,
+            'overlapping_dates' as conflict_type
+        FROM health_goals g1
+        JOIN health_goals g2 ON g1.user_id = g2.user_id
+                               AND g1.id != g2.id
+                               AND g1.start_date <= g2.target_date
+                               AND g2.start_date <= g1.target_date
+        WHERE g1.user_id = #{userId}
+        AND g1.status = 'active'
+        AND g2.status = 'active'
+        AND g1.deleted = 0
+        AND g2.deleted = 0
+    </select>
+
+    <!-- Get goal success rate by type -->
+    <select id="getSuccessRateByType" resultType="Map">
+        SELECT
+            goal_type,
+            COUNT(*) as total_goals,
+            COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_goals,
+            ROUND((COUNT(CASE WHEN status = 'completed' THEN 1 END) * 100.0 / COUNT(*)), 2) as success_rate,
+            AVG(CASE WHEN status = 'completed' AND start_date IS NOT NULL AND completed_at IS NOT NULL THEN
+                JULIANDAY(completed_at) - JULIANDAY(start_date)
+            END) as avg_completion_days
+        FROM health_goals
+        WHERE user_id = #{userId}
+        AND deleted = 0
+        GROUP BY goal_type
+        HAVING total_goals >= #{minGoals}
+        ORDER BY success_rate DESC
+    </select>
+
+    <!-- Update milestone achievements -->
+    <update id="updateMilestoneAchievements">
+        UPDATE health_goals
+        SET achieved_milestones = #{achievedMilestones},
+            updated_at = datetime('now')
+        WHERE id IN
+        <foreach collection="goalIds" item="goalId" open="(" separator="," close=")">
+            #{goalId}
+        </foreach>
+        AND user_id = #{userId}
+        AND deleted = 0
+    </update>
+
+    <!-- Find goals ready for milestone updates -->
+    <select id="findGoalsReadyForMilestones" resultType="Map">
+        SELECT
+            hg.id,
+            hg.title,
+            hg.milestone_values,
+            hg.achieved_milestones,
+            hg.current_value,
+            hg.completion_percentage,
+            CASE
+                WHEN hg.current_value IS NOT NULL AND hg.milestone_values IS NOT NULL THEN
+                    'ready_for_milestone_check'
+                ELSE 'insufficient_data'
+            END as milestone_status
+        FROM health_goals hg
+        WHERE hg.user_id = #{userId}
+        AND hg.status = 'active'
+        AND hg.milestone_values IS NOT NULL
+        AND hg.milestone_values != ''
+        AND hg.milestone_values != '[]'
+        AND hg.deleted = 0
+        ORDER BY hg.priority ASC
+    </select>
+
+    <!-- Archive completed goals older than specified period -->
+    <update id="archiveOldCompletedGoals">
+        UPDATE health_goals
+        SET deleted = 1, updated_at = datetime('now')
+        WHERE user_id = #{userId}
+        AND status = 'completed'
+        AND completed_at < datetime('now', '-' || #{retentionMonths} || ' months')
+        AND deleted = 0
+    </update>
+
+    <!-- Get goal performance metrics -->
+    <select id="getGoalPerformanceMetrics" resultType="Map">
+        SELECT
+            COUNT(*) as total_goals,
+            COUNT(CASE WHEN status = 'active' THEN 1 END) as active_goals,
+            COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_goals,
+            COUNT(CASE WHEN status = 'paused' THEN 1 END) as paused_goals,
+            COUNT(CASE WHEN status = 'cancelled' THEN 1 END) as cancelled_goals,
+            AVG(completion_percentage) as avg_completion,
+            COUNT(CASE WHEN completion_percentage >= 75 THEN 1 END) as high_progress_goals,
+            COUNT(CASE WHEN completion_percentage < 25 THEN 1 END) as low_progress_goals,
+            COUNT(CASE WHEN target_date < date('now') AND status = 'active' THEN 1 END) as overdue_goals
+        FROM health_goals
+        WHERE user_id = #{userId}
+        AND deleted = 0
+    </select>
+
+</mapper>
