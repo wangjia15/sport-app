@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.ExerciseLogMapper">
+
+    <!-- Result Map for ExerciseLog -->
+    <resultMap id="ExerciseLogResultMap" type="com.sportapp.entity.ExerciseLog">
+        <id column="id" property="id"/>
+        <result column="session_id" property="sessionId"/>
+        <result column="exercise_type_id" property="exerciseTypeId"/>
+        <result column="order_in_session" property="orderInSession"/>
+        <result column="sets" property="sets"/>
+        <result column="reps_per_set" property="repsPerSet"/>
+        <result column="weight_kg" property="weightKg"/>
+        <result column="rest_seconds" property="restSeconds"/>
+        <result column="duration_minutes" property="durationMinutes"/>
+        <result column="distance_km" property="distanceKm"/>
+        <result column="calories_burned" property="caloriesBurned"/>
+        <result column="average_heart_rate" property="averageHeartRate"/>
+        <result column="max_heart_rate" property="maxHeartRate"/>
+        <result column="notes" property="notes"/>
+        <result column="perceived_exertion" property="perceivedExertion"/>
+        <result column="completed" property="completed"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Result Map for ExerciseLog with ExerciseType details -->
+    <resultMap id="ExerciseLogWithTypeResultMap" type="java.util.HashMap">
+        <id column="log_id" property="id"/>
+        <result column="session_id" property="sessionId"/>
+        <result column="exercise_type_id" property="exerciseTypeId"/>
+        <result column="order_in_session" property="orderInSession"/>
+        <result column="sets" property="sets"/>
+        <result column="reps_per_set" property="repsPerSet"/>
+        <result column="weight_kg" property="weightKg"/>
+        <result column="rest_seconds" property="restSeconds"/>
+        <result column="duration_minutes" property="durationMinutes"/>
+        <result column="distance_km" property="distanceKm"/>
+        <result column="calories_burned" property="caloriesBurned"/>
+        <result column="average_heart_rate" property="averageHeartRate"/>
+        <result column="max_heart_rate" property="maxHeartRate"/>
+        <result column="notes" property="notes"/>
+        <result column="perceived_exertion" property="perceivedExertion"/>
+        <result column="completed" property="completed"/>
+        <result column="log_created_at" property="createdAt"/>
+        <result column="log_updated_at" property="updatedAt"/>
+        <!-- Exercise Type details -->
+        <result column="exercise_name" property="exerciseName"/>
+        <result column="exercise_category" property="exerciseCategory"/>
+        <result column="exercise_muscle_groups" property="exerciseMuscleGroups"/>
+        <result column="exercise_equipment_needed" property="exerciseEquipmentNeeded"/>
+        <result column="exercise_difficulty_level" property="exerciseDifficultyLevel"/>
+    </resultMap>
+
+    <!-- Get exercise logs with exercise type details -->
+    <select id="findBySessionIdWithExerciseType" resultMap="ExerciseLogWithTypeResultMap">
+        SELECT
+            el.id as log_id,
+            el.session_id,
+            el.exercise_type_id,
+            el.order_in_session,
+            el.sets,
+            el.reps_per_set,
+            el.weight_kg,
+            el.rest_seconds,
+            el.duration_minutes,
+            el.distance_km,
+            el.calories_burned,
+            el.average_heart_rate,
+            el.max_heart_rate,
+            el.notes,
+            el.perceived_exertion,
+            el.completed,
+            el.created_at as log_created_at,
+            el.updated_at as log_updated_at,
+            et.name as exercise_name,
+            et.category as exercise_category,
+            et.muscle_groups as exercise_muscle_groups,
+            et.equipment_needed as exercise_equipment_needed,
+            et.difficulty_level as exercise_difficulty_level
+        FROM exercise_logs el
+        INNER JOIN exercise_types et ON el.exercise_type_id = et.id
+        WHERE el.session_id = #{sessionId}
+        AND el.deleted = 0
+        AND et.deleted = 0
+        ORDER BY el.order_in_session
+    </select>
+
+    <!-- Get exercise performance history with comparison -->
+    <select id="getExercisePerformanceHistory" resultType="java.util.HashMap">
+        SELECT
+            el.id,
+            es.session_date,
+            es.name as session_name,
+            el.sets,
+            el.reps_per_set,
+            el.weight_kg,
+            el.duration_minutes,
+            el.distance_km,
+            el.calories_burned,
+            el.average_heart_rate,
+            el.perceived_exertion,
+            el.notes,
+            -- Previous session comparison
+            LAG(el.sets) OVER (ORDER BY es.session_date) as previous_sets,
+            LAG(el.reps_per_set) OVER (ORDER BY es.session_date) as previous_reps,
+            LAG(el.weight_kg) OVER (ORDER BY es.session_date) as previous_weight,
+            LAG(el.duration_minutes) OVER (ORDER BY es.session_date) as previous_duration,
+            LAG(el.distance_km) OVER (ORDER BY es.session_date) as previous_distance
+        FROM exercise_logs el
+        INNER JOIN exercise_sessions es ON el.session_id = es.id
+        WHERE es.user_id = #{userId}
+        AND el.exercise_type_id = #{exerciseTypeId}
+        AND el.completed = 1
+        AND el.deleted = 0
+        AND es.deleted = 0
+        ORDER BY es.session_date DESC
+        <if test="limit != null and limit > 0">
+            LIMIT #{limit}
+        </if>
+    </select>
+
+    <!-- Get exercise logs with advanced filtering -->
+    <select id="findExerciseLogsWithFilters" resultMap="ExerciseLogWithTypeResultMap">
+        SELECT
+            el.id as log_id,
+            el.session_id,
+            el.exercise_type_id,
+            el.order_in_session,
+            el.sets,
+            el.reps_per_set,
+            el.weight_kg,
+            el.rest_seconds,
+            el.duration_minutes,
+            el.distance_km,
+            el.calories_burned,
+            el.average_heart_rate,
+            el.max_heart_rate,
+            el.notes,
+            el.perceived_exertion,
+            el.completed,
+            el.created_at as log_created_at,
+            el.updated_at as log_updated_at,
+            et.name as exercise_name,
+            et.category as exercise_category,
+            et.muscle_groups as exercise_muscle_groups,
+            et.equipment_needed as exercise_equipment_needed,
+            et.difficulty_level as exercise_difficulty_level,
+            es.session_date,
+            es.name as session_name
+        FROM exercise_logs el
+        INNER JOIN exercise_sessions es ON el.session_id = es.id
+        INNER JOIN exercise_types et ON el.exercise_type_id = et.id
+        WHERE es.user_id = #{userId}
+        AND el.deleted = 0
+        AND es.deleted = 0
+        AND et.deleted = 0
+        <if test="exerciseTypeId != null">
+            AND el.exercise_type_id = #{exerciseTypeId}
+        </if>
+        <if test="category != null and category != ''">
+            AND et.category = #{category}
+        </if>
+        <if test="completed != null">
+            AND el.completed = #{completed}
+        </if>
+        <if test="startDate != null">
+            AND es.session_date >= #{startDate}
+        </if>
+        <if test="endDate != null">
+            AND es.session_date <= #{endDate}
+        </if>
+        <if test="minSets != null">
+            AND el.sets >= #{minSets}
+        </if>
+        <if test="maxSets != null">
+            AND el.sets <= #{maxSets}
+        </if>
+        <if test="minDuration != null">
+            AND el.duration_minutes >= #{minDuration}
+        </if>
+        <if test="maxDuration != null">
+            AND el.duration_minutes <= #{maxDuration}
+        </if>
+        <if test="minPerceivedExertion != null">
+            AND el.perceived_exertion >= #{minPerceivedExertion}
+        </if>
+        <if test="maxPerceivedExertion != null">
+            AND el.perceived_exertion <= #{maxPerceivedExertion}
+        </if>
+        ORDER BY es.session_date DESC, el.order_in_session
+        <if test="limit != null and limit > 0">
+            LIMIT #{limit}
+        </if>
+    </select>
+
+    <!-- Get exercise volume statistics (for strength training) -->
+    <select id="getExerciseVolumeStats" resultType="java.util.HashMap">
+        WITH parsed_data AS (
+            SELECT
+                el.id,
+                es.session_date,
+                el.sets,
+                el.reps_per_set,
+                el.weight_kg,
+                -- Parse JSON arrays (simplified for SQLite)
+                CASE
+                    WHEN el.reps_per_set LIKE '[%]' THEN
+                        CAST(SUBSTR(el.reps_per_set, 2, INSTR(el.reps_per_set, ',') - 2) AS INTEGER)
+                    ELSE CAST(el.reps_per_set AS INTEGER)
+                END as first_set_reps,
+                CASE
+                    WHEN el.weight_kg LIKE '[%]' THEN
+                        CAST(SUBSTR(el.weight_kg, 2, INSTR(el.weight_kg, ',') - 2) AS REAL)
+                    ELSE CAST(el.weight_kg AS REAL)
+                END as first_set_weight
+            FROM exercise_logs el
+            INNER JOIN exercise_sessions es ON el.session_id = es.id
+            WHERE es.user_id = #{userId}
+            AND el.exercise_type_id = #{exerciseTypeId}
+            AND el.completed = 1
+            AND el.sets IS NOT NULL
+            AND el.reps_per_set IS NOT NULL
+            AND el.weight_kg IS NOT NULL
+            AND el.deleted = 0
+            AND es.deleted = 0
+            <if test="startDate != null">
+                AND es.session_date >= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND es.session_date <= #{endDate}
+            </if>
+        )
+        SELECT
+            COUNT(*) as total_workouts,
+            SUM(sets) as total_sets,
+            AVG(sets) as avg_sets_per_workout,
+            MAX(sets) as max_sets,
+            AVG(first_set_reps) as avg_reps,
+            MAX(first_set_reps) as max_reps,
+            AVG(first_set_weight) as avg_weight,
+            MAX(first_set_weight) as max_weight,
+            SUM(sets * first_set_reps * first_set_weight) as total_volume,
+            AVG(sets * first_set_reps * first_set_weight) as avg_volume_per_workout
+        FROM parsed_data
+    </select>
+
+    <!-- Get personal records for an exercise -->
+    <select id="getPersonalRecords" resultType="java.util.HashMap">
+        WITH parsed_data AS (
+            SELECT
+                el.id,
+                es.session_date,
+                el.sets,
+                CASE
+                    WHEN el.reps_per_set LIKE '[%]' THEN
+                        CAST(SUBSTR(el.reps_per_set, 2, INSTR(el.reps_per_set, ',') - 2) AS INTEGER)
+                    ELSE CAST(el.reps_per_set AS INTEGER)
+                END as max_reps,
+                CASE
+                    WHEN el.weight_kg LIKE '[%]' THEN
+                        CAST(SUBSTR(el.weight_kg, 2, INSTR(el.weight_kg, ',') - 2) AS REAL)
+                    ELSE CAST(el.weight_kg AS REAL)
+                END as max_weight,
+                el.duration_minutes,
+                el.distance_km
+            FROM exercise_logs el
+            INNER JOIN exercise_sessions es ON el.session_id = es.id
+            WHERE es.user_id = #{userId}
+            AND el.exercise_type_id = #{exerciseTypeId}
+            AND el.completed = 1
+            AND el.deleted = 0
+            AND es.deleted = 0
+        )
+        SELECT
+            MAX(max_weight) as max_weight_pr,
+            MAX(max_reps) as max_reps_pr,
+            MAX(sets * max_reps * max_weight) as max_volume_pr,
+            MAX(duration_minutes) as max_duration_pr,
+            MAX(distance_km) as max_distance_pr,
+            (SELECT session_date FROM parsed_data WHERE max_weight = (SELECT MAX(max_weight) FROM parsed_data) LIMIT 1) as weight_pr_date,
+            (SELECT session_date FROM parsed_data WHERE max_reps = (SELECT MAX(max_reps) FROM parsed_data) LIMIT 1) as reps_pr_date,
+            (SELECT session_date FROM parsed_data WHERE duration_minutes = (SELECT MAX(duration_minutes) FROM parsed_data) LIMIT 1) as duration_pr_date,
+            (SELECT session_date FROM parsed_data WHERE distance_km = (SELECT MAX(distance_km) FROM parsed_data) LIMIT 1) as distance_pr_date
+        FROM parsed_data
+    </select>
+
+    <!-- Batch update exercise orders -->
+    <update id="batchUpdateExerciseOrders">
+        <foreach collection="exerciseOrders" item="item" separator=";">
+            UPDATE exercise_logs
+            SET order_in_session = #{item.orderInSession}, updated_at = datetime('now')
+            WHERE id = #{item.exerciseLogId} AND session_id = #{sessionId}
+        </foreach>
+    </update>
+
+</mapper>

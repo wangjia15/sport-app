@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.ExerciseTypeMapper">
+
+    <!-- Result Map for ExerciseType -->
+    <resultMap id="ExerciseTypeResultMap" type="com.sportapp.entity.ExerciseType">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="description" property="description"/>
+        <result column="category" property="category"/>
+        <result column="muscle_groups" property="muscleGroups"/>
+        <result column="equipment_needed" property="equipmentNeeded"/>
+        <result column="difficulty_level" property="difficultyLevel"/>
+        <result column="instructions" property="instructions"/>
+        <result column="is_custom" property="isCustom"/>
+        <result column="created_by" property="createdBy"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Find exercise types by multiple categories -->
+    <select id="findByCategories" resultMap="ExerciseTypeResultMap">
+        SELECT * FROM exercise_types
+        WHERE category IN
+        <foreach collection="categories" item="category" open="(" separator="," close=")">
+            #{category}
+        </foreach>
+        AND (is_custom = 0 OR created_by = #{userId})
+        AND deleted = 0
+        ORDER BY category, name
+    </select>
+
+    <!-- Complex search with multiple filters -->
+    <select id="findWithFilters" resultMap="ExerciseTypeResultMap">
+        SELECT * FROM exercise_types
+        WHERE deleted = 0
+        AND (is_custom = 0 OR created_by = #{userId})
+        <if test="searchTerm != null and searchTerm != ''">
+            AND (LOWER(name) LIKE LOWER(CONCAT('%', #{searchTerm}, '%'))
+                 OR LOWER(description) LIKE LOWER(CONCAT('%', #{searchTerm}, '%')))
+        </if>
+        <if test="category != null and category != ''">
+            AND category = #{category}
+        </if>
+        <if test="difficultyLevel != null and difficultyLevel != ''">
+            AND difficulty_level = #{difficultyLevel}
+        </if>
+        <if test="requiresNoEquipment != null and requiresNoEquipment == true">
+            AND (equipment_needed IS NULL OR equipment_needed = '' OR equipment_needed = 'none')
+        </if>
+        <if test="isCustom != null">
+            AND is_custom = #{isCustom}
+        </if>
+        ORDER BY
+        <choose>
+            <when test="searchTerm != null and searchTerm != ''">
+                CASE WHEN LOWER(name) LIKE LOWER(CONCAT('%', #{searchTerm}, '%')) THEN 1 ELSE 2 END,
+            </when>
+        </choose>
+        category, name
+    </select>
+
+    <!-- Batch insert for predefined exercises -->
+    <insert id="batchInsertPredefined">
+        INSERT INTO exercise_types (name, description, category, muscle_groups, equipment_needed, difficulty_level, instructions, is_custom, created_at, updated_at)
+        VALUES
+        <foreach collection="exerciseTypes" item="item" separator=",">
+            (#{item.name}, #{item.description}, #{item.category}, #{item.muscleGroups},
+             #{item.equipmentNeeded}, #{item.difficultyLevel}, #{item.instructions}, 0,
+             datetime('now'), datetime('now'))
+        </foreach>
+    </insert>
+
+    <!-- Find muscle groups for exercises -->
+    <select id="findDistinctMuscleGroups" resultType="String">
+        SELECT DISTINCT muscle_groups FROM exercise_types
+        WHERE muscle_groups IS NOT NULL
+        AND muscle_groups != ''
+        AND deleted = 0
+        ORDER BY muscle_groups
+    </select>
+
+    <!-- Find exercise types by muscle group pattern -->
+    <select id="findByMuscleGroupPattern" resultMap="ExerciseTypeResultMap">
+        SELECT * FROM exercise_types
+        WHERE muscle_groups LIKE CONCAT('%', #{muscleGroup}, '%')
+        AND (is_custom = 0 OR created_by = #{userId})
+        AND deleted = 0
+        ORDER BY category, name
+    </select>
+
+</mapper>

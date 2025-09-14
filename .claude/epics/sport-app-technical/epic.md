@@ -1,8 +1,8 @@
 ---
 name: sport-app-technical
-status: backlog
+status: in-progress
 created: 2025-09-13T04:17:13Z
-progress: 0%
+progress: 44%
 prd: .claude/prds/sport-app-technical.md
 github: https://github.com/wangjia15/sport-app/issues/1
 ---
@@ -76,12 +76,12 @@ High-level task categories that will be created:
 - **Scalability**: Support 100+ concurrent users, 10k+ records per user
 
 ## Tasks Created
-- [ ] #2 - Project Setup and Foundation (parallel: true)
-- [ ] #3 - Database Setup and Core Models (parallel: false)
-- [ ] #4 - Authentication System Implementation (parallel: false)
+- [x] #2 - Project Setup and Foundation (parallel: true) ✅ 2025-09-14
+- [x] #3 - Database Setup and Core Models (parallel: false) ✅ 2025-09-14
+- [x] #4 - Authentication System Implementation (parallel: false) ✅ 2025-09-14
 - [ ] #5 - Exercise Tracking Core Features (parallel: false)
 - [ ] #6 - Health Metrics Management (parallel: true)
-- [ ] #7 - PWA Foundation and Offline Storage (parallel: true)
+- [x] #7 - PWA Foundation and Offline Storage (parallel: true) ✅ 2025-09-14
 - [ ] #8 - GPS Integration and Location Tracking (parallel: false)
 - [ ] #9 - Data Analysis and Reporting (parallel: false)
 - [ ] #10 - Testing, Optimization and Deployment (parallel: false)

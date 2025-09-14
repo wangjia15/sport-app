@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.ExerciseSessionMapper">
+
+    <!-- Result Map for ExerciseSession -->
+    <resultMap id="ExerciseSessionResultMap" type="com.sportapp.entity.ExerciseSession">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="name" property="name"/>
+        <result column="session_date" property="sessionDate"/>
+        <result column="duration_minutes" property="durationMinutes"/>
+        <result column="location" property="location"/>
+        <result column="notes" property="notes"/>
+        <result column="status" property="status"/>
+        <result column="total_calories_burned" property="totalCaloriesBurned"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Complex query for session statistics -->
+    <select id="getDetailedWorkoutStats" resultType="java.util.HashMap">
+        SELECT
+            COUNT(*) as total_sessions,
+            COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_sessions,
+            COUNT(CASE WHEN status = 'in_progress' THEN 1 END) as in_progress_sessions,
+            COUNT(CASE WHEN status = 'planned' THEN 1 END) as planned_sessions,
+            COALESCE(SUM(CASE WHEN status = 'completed' THEN duration_minutes END), 0) as total_workout_minutes,
+            COALESCE(AVG(CASE WHEN status = 'completed' THEN duration_minutes END), 0) as avg_workout_minutes,
+            COALESCE(MAX(CASE WHEN status = 'completed' THEN duration_minutes END), 0) as max_workout_minutes,
+            COALESCE(SUM(CASE WHEN status = 'completed' THEN total_calories_burned END), 0) as total_calories,
+            COALESCE(AVG(CASE WHEN status = 'completed' THEN total_calories_burned END), 0) as avg_calories_per_session,
+            COUNT(DISTINCT location) as unique_locations,
+            COUNT(DISTINCT DATE(session_date)) as workout_days
+        FROM exercise_sessions
+        WHERE user_id = #{userId}
+        AND deleted = 0
+        <if test="startDate != null">
+            AND session_date >= #{startDate}
+        </if>
+        <if test="endDate != null">
+            AND session_date <= #{endDate}
+        </if>
+    </select>
+
+    <!-- Find sessions with advanced filtering -->
+    <select id="findSessionsWithFilters" resultMap="ExerciseSessionResultMap">
+        SELECT * FROM exercise_sessions
+        WHERE user_id = #{userId} AND deleted = 0
+        <if test="status != null and status != ''">
+            AND status = #{status}
+        </if>
+        <if test="location != null and location != ''">
+            AND location = #{location}
+        </if>
+        <if test="startDate != null">
+            AND session_date >= #{startDate}
+        </if>
+        <if test="endDate != null">
+            AND session_date <= #{endDate}
+        </if>
+        <if test="minDuration != null">
+            AND duration_minutes >= #{minDuration}
+        </if>
+        <if test="maxDuration != null">
+            AND duration_minutes <= #{maxDuration}
+        </if>
+        <if test="searchTerm != null and searchTerm != ''">
+            AND (LOWER(name) LIKE LOWER(CONCAT('%', #{searchTerm}, '%'))
+                 OR LOWER(notes) LIKE LOWER(CONCAT('%', #{searchTerm}, '%')))
+        </if>
+        ORDER BY
+        <choose>
+            <when test="sortBy == 'name'">
+                name ${sortOrder}
+            </when>
+            <when test="sortBy == 'duration'">
+                duration_minutes ${sortOrder}
+            </when>
+            <when test="sortBy == 'calories'">
+                total_calories_burned ${sortOrder}
+            </when>
+            <otherwise>
+                session_date DESC
+            </otherwise>
+        </choose>
+        <if test="limit != null and limit > 0">
+            LIMIT #{limit}
+        </if>
+        <if test="offset != null and offset >= 0">
+            OFFSET #{offset}
+        </if>
+    </select>
+
+    <!-- Get session summary with exercise count -->
+    <select id="getSessionSummaries" resultType="java.util.HashMap">
+        SELECT
+            s.id,
+            s.name,
+            s.session_date,
+            s.duration_minutes,
+            s.location,
+            s.status,
+            s.total_calories_burned,
+            COUNT(el.id) as exercise_count,
+            COUNT(CASE WHEN el.completed = 1 THEN 1 END) as completed_exercises
+        FROM exercise_sessions s
+        LEFT JOIN exercise_logs el ON s.id = el.session_id AND el.deleted = 0
+        WHERE s.user_id = #{userId} AND s.deleted = 0
+        GROUP BY s.id, s.name, s.session_date, s.duration_minutes, s.location, s.status, s.total_calories_burned
+        ORDER BY s.session_date DESC
+        <if test="limit != null and limit > 0">
+            LIMIT #{limit}
+        </if>
+    </select>
+
+    <!-- Get workout frequency by day of week -->
+    <select id="getWorkoutFrequencyByDayOfWeek" resultType="java.util.HashMap">
+        SELECT
+            CASE
+                WHEN strftime('%w', session_date) = '0' THEN 'Sunday'
+                WHEN strftime('%w', session_date) = '1' THEN 'Monday'
+                WHEN strftime('%w', session_date) = '2' THEN 'Tuesday'
+                WHEN strftime('%w', session_date) = '3' THEN 'Wednesday'
+                WHEN strftime('%w', session_date) = '4' THEN 'Thursday'
+                WHEN strftime('%w', session_date) = '5' THEN 'Friday'
+                WHEN strftime('%w', session_date) = '6' THEN 'Saturday'
+            END as day_of_week,
+            COUNT(*) as session_count,
+            COALESCE(AVG(duration_minutes), 0) as avg_duration
+        FROM exercise_sessions
+        WHERE user_id = #{userId}
+        AND status = 'completed'
+        AND deleted = 0
+        <if test="startDate != null">
+            AND session_date >= #{startDate}
+        </if>
+        <if test="endDate != null">
+            AND session_date <= #{endDate}
+        </if>
+        GROUP BY strftime('%w', session_date)
+        ORDER BY strftime('%w', session_date)
+    </select>
+
+    <!-- Get workout streak information -->
+    <select id="getWorkoutStreak" resultType="java.util.HashMap">
+        WITH RECURSIVE workout_dates AS (
+            SELECT DISTINCT DATE(session_date) as workout_date
+            FROM exercise_sessions
+            WHERE user_id = #{userId}
+            AND status = 'completed'
+            AND deleted = 0
+            ORDER BY workout_date DESC
+        ),
+        date_diffs AS (
+            SELECT
+                workout_date,
+                LAG(workout_date) OVER (ORDER BY workout_date DESC) as prev_date,
+                julianday(LAG(workout_date) OVER (ORDER BY workout_date DESC)) - julianday(workout_date) as day_diff
+            FROM workout_dates
+        )
+        SELECT
+            COUNT(*) as current_streak,
+            MIN(workout_date) as streak_start,
+            MAX(workout_date) as streak_end
+        FROM (
+            SELECT workout_date,
+                   SUM(CASE WHEN day_diff > 1 OR day_diff IS NULL THEN 1 ELSE 0 END)
+                   OVER (ORDER BY workout_date DESC ROWS UNBOUNDED PRECEDING) as streak_group
+            FROM date_diffs
+        )
+        WHERE streak_group = 0
+    </select>
+
+</mapper>
