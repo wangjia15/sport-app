@@ -2,8 +2,10 @@ package com.sportapp.controller;
 
 import com.sportapp.entity.ExerciseLog;
 import com.sportapp.entity.ExerciseSession;
+import com.sportapp.entity.ExerciseTemplate;
 import com.sportapp.entity.ExerciseType;
 import com.sportapp.service.ExerciseService;
+import com.sportapp.service.ExerciseTemplateService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -29,6 +31,9 @@ public class ExerciseController {
 
     @Autowired
     private ExerciseService exerciseService;
+
+    @Autowired
+    private ExerciseTemplateService exerciseTemplateService;
 
     // Temporary user ID for testing - in real implementation this would come from JWT token
     private final Long TEST_USER_ID = 1L;
@@ -479,5 +484,175 @@ public class ExerciseController {
 
         List<ExerciseLog> logs = exerciseService.getCompletedExerciseLogsInDateRange(TEST_USER_ID, startDate, endDate);
         return ResponseEntity.ok(logs);
+    }
+
+    // ======================
+    // Exercise Templates Endpoints
+    // ======================
+
+    /**
+     * GET /exercises/templates - Get all templates accessible to user
+     */
+    @GetMapping("/templates")
+    public ResponseEntity<List<ExerciseTemplate>> getTemplates(
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String difficulty,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String tag,
+            @RequestParam(required = false) Integer minDuration,
+            @RequestParam(required = false) Integer maxDuration,
+            @RequestParam(defaultValue = "false") boolean ownOnly,
+            @RequestParam(defaultValue = "false") boolean publicOnly,
+            @RequestParam(defaultValue = "0") int limit) {
+
+        List<ExerciseTemplate> templates;
+
+        if (ownOnly) {
+            templates = exerciseTemplateService.getUserTemplates(TEST_USER_ID);
+        } else if (publicOnly) {
+            templates = exerciseTemplateService.getPublicTemplates();
+        } else if (search != null && !search.trim().isEmpty()) {
+            templates = exerciseTemplateService.searchTemplates(TEST_USER_ID, search.trim());
+        } else if (category != null && !category.trim().isEmpty()) {
+            templates = exerciseTemplateService.getTemplatesByCategory(TEST_USER_ID, category);
+        } else if (difficulty != null && !difficulty.trim().isEmpty()) {
+            templates = exerciseTemplateService.getTemplatesByDifficulty(TEST_USER_ID, difficulty);
+        } else if (tag != null && !tag.trim().isEmpty()) {
+            templates = exerciseTemplateService.getTemplatesByTag(TEST_USER_ID, tag);
+        } else if (minDuration != null && maxDuration != null) {
+            templates = exerciseTemplateService.getTemplatesByDuration(TEST_USER_ID, minDuration, maxDuration);
+        } else if (limit > 0) {
+            templates = exerciseTemplateService.getRecentlyUsedTemplates(TEST_USER_ID, limit);
+        } else {
+            templates = exerciseTemplateService.getAccessibleTemplates(TEST_USER_ID);
+        }
+
+        return ResponseEntity.ok(templates);
+    }
+
+    /**
+     * GET /exercises/templates/popular - Get popular public templates
+     */
+    @GetMapping("/templates/popular")
+    public ResponseEntity<List<ExerciseTemplate>> getPopularTemplates(
+            @RequestParam(defaultValue = "10") int limit) {
+        List<ExerciseTemplate> templates = exerciseTemplateService.getPopularTemplates(limit);
+        return ResponseEntity.ok(templates);
+    }
+
+    /**
+     * GET /exercises/templates/{id} - Get specific template
+     */
+    @GetMapping("/templates/{id}")
+    public ResponseEntity<ExerciseTemplate> getTemplate(@PathVariable @Positive Long id) {
+        ExerciseTemplate template = exerciseTemplateService.getTemplateById(id, TEST_USER_ID);
+        return template != null ? ResponseEntity.ok(template) : ResponseEntity.notFound().build();
+    }
+
+    /**
+     * POST /exercises/templates - Create new template
+     */
+    @PostMapping("/templates")
+    public ResponseEntity<ExerciseTemplate> createTemplate(@Valid @RequestBody ExerciseTemplate template) {
+        try {
+            if (!exerciseTemplateService.isValidTemplate(template)) {
+                return ResponseEntity.badRequest().build();
+            }
+            ExerciseTemplate created = exerciseTemplateService.createTemplate(template, TEST_USER_ID);
+            return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    /**
+     * PUT /exercises/templates/{id} - Update template
+     */
+    @PutMapping("/templates/{id}")
+    public ResponseEntity<ExerciseTemplate> updateTemplate(
+            @PathVariable @Positive Long id,
+            @Valid @RequestBody ExerciseTemplate template) {
+
+        template.setId(id);
+        if (!exerciseTemplateService.isValidTemplate(template)) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        boolean updated = exerciseTemplateService.updateTemplate(template, TEST_USER_ID);
+        return updated ? ResponseEntity.ok(template) : ResponseEntity.notFound().build();
+    }
+
+    /**
+     * DELETE /exercises/templates/{id} - Delete template
+     */
+    @DeleteMapping("/templates/{id}")
+    public ResponseEntity<Void> deleteTemplate(@PathVariable @Positive Long id) {
+        boolean deleted = exerciseTemplateService.deleteTemplate(id, TEST_USER_ID);
+        return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+    }
+
+    /**
+     * POST /exercises/templates/{id}/duplicate - Duplicate template
+     */
+    @PostMapping("/templates/{id}/duplicate")
+    public ResponseEntity<ExerciseTemplate> duplicateTemplate(
+            @PathVariable @Positive Long id,
+            @RequestParam(required = false) String newName) {
+        try {
+            ExerciseTemplate duplicate = exerciseTemplateService.duplicateTemplate(id, TEST_USER_ID, newName);
+            return ResponseEntity.status(HttpStatus.CREATED).body(duplicate);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.notFound().build();
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    /**
+     * POST /exercises/templates/{id}/create-session - Create session from template
+     */
+    @PostMapping("/templates/{id}/create-session")
+    public ResponseEntity<ExerciseSession> createSessionFromTemplate(
+            @PathVariable @Positive Long id,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime sessionDate,
+            @RequestParam(required = false) String sessionName,
+            @RequestParam(required = false) String location,
+            @RequestParam(required = false) String notes) {
+        try {
+            ExerciseSession session = exerciseTemplateService.createSessionFromTemplate(
+                    id, TEST_USER_ID, sessionDate, sessionName, location, notes);
+            return ResponseEntity.status(HttpStatus.CREATED).body(session);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.notFound().build();
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
+    /**
+     * PUT /exercises/templates/{id}/share - Share template (make public)
+     */
+    @PutMapping("/templates/{id}/share")
+    public ResponseEntity<Void> shareTemplate(@PathVariable @Positive Long id) {
+        boolean shared = exerciseTemplateService.shareTemplate(id, TEST_USER_ID);
+        return shared ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
+    }
+
+    /**
+     * PUT /exercises/templates/{id}/unshare - Unshare template (make private)
+     */
+    @PutMapping("/templates/{id}/unshare")
+    public ResponseEntity<Void> unshareTemplate(@PathVariable @Positive Long id) {
+        boolean unshared = exerciseTemplateService.unshareTemplate(id, TEST_USER_ID);
+        return unshared ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
+    }
+
+    /**
+     * GET /exercises/templates/stats - Get template statistics
+     */
+    @GetMapping("/templates/stats")
+    public ResponseEntity<Map<String, Object>> getTemplateStats() {
+        Map<String, Object> stats = exerciseTemplateService.getTemplateStats(TEST_USER_ID);
+        return ResponseEntity.ok(stats);
     }
 }

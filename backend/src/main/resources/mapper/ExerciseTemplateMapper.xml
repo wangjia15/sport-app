@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.ExerciseTemplateMapper">
+
+    <!-- Base result map for ExerciseTemplate -->
+    <resultMap id="BaseResultMap" type="com.sportapp.entity.ExerciseTemplate">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="user_id" property="userId" jdbcType="BIGINT"/>
+        <result column="name" property="name" jdbcType="VARCHAR"/>
+        <result column="description" property="description" jdbcType="VARCHAR"/>
+        <result column="category" property="category" jdbcType="VARCHAR"/>
+        <result column="duration_minutes" property="durationMinutes" jdbcType="INTEGER"/>
+        <result column="difficulty_level" property="difficultyLevel" jdbcType="VARCHAR"/>
+        <result column="is_public" property="isPublic" jdbcType="BOOLEAN"/>
+        <result column="exercise_data" property="exerciseData" jdbcType="TEXT"/>
+        <result column="tags" property="tags" jdbcType="VARCHAR"/>
+        <result column="used_count" property="usedCount" jdbcType="INTEGER"/>
+        <result column="created_at" property="createdAt" jdbcType="TIMESTAMP"/>
+        <result column="updated_at" property="updatedAt" jdbcType="TIMESTAMP"/>
+        <result column="deleted" property="deleted" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <!-- Base column list -->
+    <sql id="Base_Column_List">
+        id, user_id, name, description, category, duration_minutes, difficulty_level,
+        is_public, exercise_data, tags, used_count, created_at, updated_at, deleted
+    </sql>
+
+    <!-- Additional complex queries can be defined here if needed -->
+
+    <!-- Example of a complex query for template recommendations -->
+    <select id="findRecommendedTemplates" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM exercise_templates
+        WHERE (user_id = #{userId} OR is_public = 1)
+        AND deleted = 0
+        AND (
+            category = #{preferredCategory}
+            OR difficulty_level = #{preferredDifficulty}
+            OR duration_minutes BETWEEN #{minDuration} AND #{maxDuration}
+        )
+        ORDER BY
+            CASE WHEN user_id = #{userId} THEN 0 ELSE 1 END,
+            used_count DESC,
+            updated_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- Get template statistics -->
+    <select id="getTemplateStats" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as totalTemplates,
+            COUNT(CASE WHEN user_id = #{userId} THEN 1 END) as userTemplates,
+            COUNT(CASE WHEN is_public = 1 THEN 1 END) as publicTemplates,
+            AVG(used_count) as avgUsedCount,
+            MAX(used_count) as maxUsedCount
+        FROM exercise_templates
+        WHERE deleted = 0
+        AND (user_id = #{userId} OR is_public = 1)
+    </select>
+
+</mapper>
