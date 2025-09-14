@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { HealthMetricForm } from '@/components/health/health-metric-form'
 import { MetricChart } from '@/components/health/metric-chart'
 import { GoalTracker } from '@/components/health/goal-tracker'
+import { HealthExport } from '@/components/health/health-export'
 import { useHealth } from '@/hooks/useHealth'
 import { useAuth } from '@/hooks/useAuth'
 import type { HealthMetric, HealthGoal } from '@/types/health'
@@ -26,6 +27,7 @@ export default function HealthPage() {
   } = useHealth()
 
   const [showMetricForm, setShowMetricForm] = useState(false)
+  const [showExportDialog, setShowExportDialog] = useState(false)
   const [selectedMetricType, setSelectedMetricType] = useState<string>('weight')
 
   // Load data on component mount
@@ -282,6 +284,17 @@ export default function HealthPage() {
         </div>
       </div>
 
+      {/* Health Export Dialog */}
+      {showExportDialog && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6">
+              <HealthExport onClose={() => setShowExportDialog(false)} />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Quick Actions */}
       <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-4">
         <Link href="/health/profile" className="block">
@@ -301,11 +314,13 @@ export default function HealthPage() {
           <p className="text-sm text-gray-600">Record weight, blood pressure, and more</p>
         </div>
 
-        <div className="bg-white p-6 rounded-lg border shadow-sm opacity-50">
+        <div
+          onClick={() => setShowExportDialog(true)}
+          className="bg-white p-6 rounded-lg border shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+        >
           <div className="text-2xl mb-2">📊</div>
-          <h3 className="font-semibold">Health Reports</h3>
-          <p className="text-sm text-gray-600">Generate reports for healthcare providers</p>
-          <p className="text-xs text-gray-500 mt-1">Coming soon</p>
+          <h3 className="font-semibold">Export Health Data</h3>
+          <p className="text-sm text-gray-600">Download reports for healthcare providers</p>
         </div>
       </div>
     </div>

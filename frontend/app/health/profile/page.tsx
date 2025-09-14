@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { HealthProfileEditor } from '@/components/health/health-profile-editor'
 import { GoalTracker } from '@/components/health/goal-tracker'
+import { HealthExport } from '@/components/health/health-export'
 import { useHealth } from '@/hooks/useHealth'
 import { useAuth } from '@/hooks/useAuth'
 import type { HealthProfile, HealthGoal } from '@/types/health'
@@ -27,6 +28,7 @@ export default function HealthProfilePage() {
   } = useHealth()
 
   const [isEditing, setIsEditing] = useState(false)
+  const [showExportDialog, setShowExportDialog] = useState(false)
 
   // Load data on component mount
   useEffect(() => {
@@ -373,15 +375,26 @@ export default function HealthProfilePage() {
               <Button
                 className="w-full justify-start"
                 variant="outline"
-                disabled
+                onClick={() => setShowExportDialog(true)}
               >
                 <span className="mr-2">📄</span>
-                Export Health Report (Coming Soon)
+                Export Health Report
               </Button>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Health Export Dialog */}
+      {showExportDialog && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6">
+              <HealthExport onClose={() => setShowExportDialog(false)} />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Profile Completion Reminder */}
       {profile && (
