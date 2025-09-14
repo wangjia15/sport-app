@@ -129,7 +129,10 @@ export default function HealthPage() {
           <h2 className="text-xl font-semibold mb-4">Record Health Metric</h2>
           <HealthMetricForm
             onCancel={() => setShowMetricForm(false)}
-            isLoading={isLoading}
+            onSuccess={() => {
+              setShowMetricForm(false)
+              fetchHealthMetrics()
+            }}
           />
         </div>
       )}
@@ -163,6 +166,7 @@ export default function HealthPage() {
             <MetricChart
               metrics={metrics}
               metricType={selectedMetricType as any}
+              timeRange="month"
               height={300}
             />
           ) : (
@@ -186,7 +190,7 @@ export default function HealthPage() {
           {goals.length > 0 ? (
             <GoalTracker
               goals={activeGoals}
-              onGoalUpdate={() => fetchHealthGoals()}
+              onGoalUpdated={() => fetchHealthGoals()}
             />
           ) : (
             <div className="text-center py-12">

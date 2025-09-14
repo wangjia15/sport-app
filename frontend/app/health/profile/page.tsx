@@ -63,7 +63,7 @@ export default function HealthProfilePage() {
 
   const handleUpdateGoal = async (goalId: string, goalData: Partial<HealthGoal>) => {
     try {
-      await updateHealthGoal(goalId, goalData)
+      await updateHealthGoal({ id: goalId, ...goalData })
     } catch (err) {
       console.error('Failed to update goal:', err)
     }
@@ -83,10 +83,30 @@ export default function HealthProfilePage() {
   const completedGoals = goals.filter(goal => goal.status === 'completed')
   const pausedGoals = goals.filter(goal => goal.status === 'paused')
 
+  const calculateAge = (dateOfBirth: string | undefined) => {
+    if (!dateOfBirth) return null
+    const today = new Date()
+    const birthDate = new Date(dateOfBirth)
+    let age = today.getFullYear() - birthDate.getFullYear()
+    const monthDiff = today.getMonth() - birthDate.getMonth()
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+      age--
+    }
+    return age
+  }
+
+  const getLatestWeight = () => {
+    const weightMetrics = metrics.filter(m => m.type === 'weight').sort((a, b) =>
+      new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime()
+    )
+    return weightMetrics[0]?.value || null
+  }
+
   const calculateBMI = () => {
-    if (!profile?.height || !profile?.weight) return null
+    const weight = getLatestWeight()
+    if (!profile?.height || !weight) return null
     const heightInM = profile.height / 100
-    return (profile.weight / (heightInM * heightInM)).toFixed(1)
+    return (weight / (heightInM * heightInM)).toFixed(1)
   }
 
   const getBMICategory = (bmi: number) => {
@@ -155,18 +175,18 @@ export default function HealthProfilePage() {
 
             {isEditing || !profile ? (
               <HealthProfileEditor
-                profile={profile || undefined}
-                onSave={handleSaveProfile}
                 onCancel={() => profile && setIsEditing(false)}
-                isLoading={isLoading}
-                error={error}
+                onSuccess={() => {
+                  setIsEditing(false)
+                  fetchHealthProfile()
+                }}
               />
             ) : (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="text-sm font-medium text-gray-600">Age</label>
-                    <p className="text-lg">{profile.age ? `${profile.age} years` : 'Not set'}</p>
+                    <p className="text-lg">{profile.dateOfBirth ? `${calculateAge(profile.dateOfBirth)} years` : 'Not set'}</p>
                   </div>
                   <div>
                     <label className="text-sm font-medium text-gray-600">Gender</label>
@@ -178,7 +198,7 @@ export default function HealthProfilePage() {
                   </div>
                   <div>
                     <label className="text-sm font-medium text-gray-600">Weight</label>
-                    <p className="text-lg">{profile.weight ? `${profile.weight} kg` : 'Not set'}</p>
+                    <p className="text-lg">{getLatestWeight() ? `${getLatestWeight()} kg` : 'Use metrics to track'}</p>
                   </div>
                   <div>
                     <label className="text-sm font-medium text-gray-600">Activity Level</label>
@@ -187,15 +207,15 @@ export default function HealthProfilePage() {
                   <div>
                     <label className="text-sm font-medium text-gray-600">BMI</label>
                     <div>
-                      {profile.bmi ? (
+                      {calculateBMI() ? (
                         <div>
-                          <p className="text-lg font-medium">{profile.bmi.toFixed(1)}</p>
-                          <p className={`text-sm ${getBMICategory(profile.bmi).color}`}>
-                            {getBMICategory(profile.bmi).category}
+                          <p className="text-lg font-medium">{calculateBMI()}</p>
+                          <p className={`text-sm ${getBMICategory(Number(calculateBMI())).color}`}>
+                            {getBMICategory(Number(calculateBMI())).category}
                           </p>
                         </div>
                       ) : (
-                        <p className="text-lg">Not calculated</p>
+                        <p className="text-lg">Need height & weight metrics</p>
                       )}
                     </div>
                   </div>
@@ -252,7 +272,7 @@ export default function HealthProfilePage() {
                 {profile.emergencyContact && (
                   <div>
                     <label className="text-sm font-medium text-gray-600">Emergency Contact</label>
-                    <p className="text-lg">{profile.emergencyContact}</p>
+                    <p className="text-lg">{profile.emergencyContact.name} - {profile.emergencyContact.phone} ({profile.emergencyContact.relationship})</p>
                   </div>
                 )}
               </div>
@@ -305,7 +325,7 @@ export default function HealthProfilePage() {
               <div>
                 <GoalTracker
                   goals={goals}
-                  onGoalUpdate={() => {
+                  onGoalUpdated={() => {
                     fetchHealthGoals()
                     fetchHealthMetrics()
                   }}
