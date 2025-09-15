@@ -1,0 +1,317 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.RouteMapper">
+
+    <!-- Result Map for Route -->
+    <resultMap id="RouteResultMap" type="com.sportapp.entity.Route">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="exercise_session_id" property="exerciseSessionId"/>
+        <result column="name" property="name"/>
+        <result column="description" property="description"/>
+        <result column="start_time" property="startTime"/>
+        <result column="end_time" property="endTime"/>
+        <result column="total_distance" property="totalDistance"/>
+        <result column="total_duration" property="totalDuration"/>
+        <result column="total_elevation_gain" property="totalElevationGain"/>
+        <result column="total_elevation_loss" property="totalElevationLoss"/>
+        <result column="max_speed" property="maxSpeed"/>
+        <result column="avg_speed" property="avgSpeed"/>
+        <result column="min_altitude" property="minAltitude"/>
+        <result column="max_altitude" property="maxAltitude"/>
+        <result column="start_latitude" property="startLatitude"/>
+        <result column="start_longitude" property="startLongitude"/>
+        <result column="end_latitude" property="endLatitude"/>
+        <result column="end_longitude" property="endLongitude"/>
+        <result column="total_points" property="totalPoints"/>
+        <result column="compressed_points" property="compressedPoints"/>
+        <result column="compression_ratio" property="compressionRatio"/>
+        <result column="is_public" property="isPublic"/>
+        <result column="is_favorite" property="isFavorite"/>
+        <result column="privacy_level" property="privacyLevel"/>
+        <result column="tags" property="tags"/>
+        <result column="weather_conditions" property="weatherConditions"/>
+        <result column="surface_type" property="surfaceType"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Complex query for route analytics -->
+    <select id="getRouteAnalytics" resultType="java.util.HashMap">
+        SELECT
+            COUNT(*) as total_routes,
+            COUNT(CASE WHEN end_time IS NOT NULL THEN 1 END) as completed_routes,
+            COUNT(CASE WHEN end_time IS NULL THEN 1 END) as active_routes,
+            COALESCE(SUM(CASE WHEN end_time IS NOT NULL THEN total_distance END), 0) as total_distance_completed,
+            COALESCE(AVG(CASE WHEN end_time IS NOT NULL THEN total_distance END), 0) as avg_distance,
+            COALESCE(MAX(CASE WHEN end_time IS NOT NULL THEN total_distance END), 0) as max_distance,
+            COALESCE(SUM(CASE WHEN end_time IS NOT NULL THEN total_duration END), 0) as total_duration_seconds,
+            COALESCE(AVG(CASE WHEN end_time IS NOT NULL THEN total_duration END), 0) as avg_duration_seconds,
+            COALESCE(MAX(CASE WHEN end_time IS NOT NULL THEN total_duration END), 0) as max_duration_seconds,
+            COALESCE(SUM(CASE WHEN end_time IS NOT NULL THEN total_elevation_gain END), 0) as total_elevation_gain,
+            COALESCE(AVG(CASE WHEN end_time IS NOT NULL THEN total_elevation_gain END), 0) as avg_elevation_gain,
+            COALESCE(MAX(CASE WHEN end_time IS NOT NULL THEN total_elevation_gain END), 0) as max_elevation_gain,
+            COALESCE(AVG(CASE WHEN end_time IS NOT NULL THEN avg_speed END), 0) as overall_avg_speed,
+            COALESCE(MAX(CASE WHEN end_time IS NOT NULL THEN max_speed END), 0) as overall_max_speed,
+            COUNT(CASE WHEN is_favorite = 1 THEN 1 END) as favorite_routes,
+            COUNT(CASE WHEN is_public = 1 THEN 1 END) as public_routes
+        FROM routes
+        WHERE user_id = #{userId} AND deleted = 0
+    </select>
+
+    <!-- Advanced route search with multiple filters -->
+    <select id="searchRoutesAdvanced" resultMap="RouteResultMap">
+        SELECT * FROM routes
+        WHERE user_id = #{userId} AND deleted = 0
+        <if test="name != null and name != ''">
+            AND name LIKE CONCAT('%', #{name}, '%')
+        </if>
+        <if test="description != null and description != ''">
+            AND description LIKE CONCAT('%', #{description}, '%')
+        </if>
+        <if test="tags != null and tags != ''">
+            AND tags LIKE CONCAT('%', #{tags}, '%')
+        </if>
+        <if test="surfaceType != null and surfaceType != ''">
+            AND surface_type = #{surfaceType}
+        </if>
+        <if test="privacyLevel != null and privacyLevel != ''">
+            AND privacy_level = #{privacyLevel}
+        </if>
+        <if test="isFavorite != null">
+            AND is_favorite = #{isFavorite}
+        </if>
+        <if test="isPublic != null">
+            AND is_public = #{isPublic}
+        </if>
+        <if test="minDistance != null">
+            AND total_distance >= #{minDistance}
+        </if>
+        <if test="maxDistance != null">
+            AND total_distance <= #{maxDistance}
+        </if>
+        <if test="minDuration != null">
+            AND total_duration >= #{minDuration}
+        </if>
+        <if test="maxDuration != null">
+            AND total_duration <= #{maxDuration}
+        </if>
+        <if test="minElevationGain != null">
+            AND total_elevation_gain >= #{minElevationGain}
+        </if>
+        <if test="maxElevationGain != null">
+            AND total_elevation_gain <= #{maxElevationGain}
+        </if>
+        <if test="startDate != null">
+            AND start_time >= #{startDate}
+        </if>
+        <if test="endDate != null">
+            AND start_time <= #{endDate}
+        </if>
+        <if test="completed != null">
+            <if test="completed == true">
+                AND end_time IS NOT NULL
+            </if>
+            <if test="completed == false">
+                AND end_time IS NULL
+            </if>
+        </if>
+        ORDER BY
+        <choose>
+            <when test="sortBy == 'distance'">
+                total_distance DESC
+            </when>
+            <when test="sortBy == 'duration'">
+                total_duration DESC
+            </when>
+            <when test="sortBy == 'elevation'">
+                total_elevation_gain DESC
+            </when>
+            <when test="sortBy == 'speed'">
+                avg_speed DESC
+            </when>
+            <when test="sortBy == 'name'">
+                name ASC
+            </when>
+            <otherwise>
+                start_time DESC
+            </otherwise>
+        </choose>
+        <if test="limit != null and limit > 0">
+            LIMIT #{limit}
+        </if>
+    </select>
+
+    <!-- Get route leaderboard for specific distance ranges -->
+    <select id="getRouteLeaderboard" resultType="java.util.HashMap">
+        SELECT
+            r.id,
+            r.name,
+            r.user_id,
+            r.total_distance,
+            r.total_duration,
+            r.avg_speed,
+            r.total_elevation_gain,
+            r.start_time,
+            RANK() OVER (ORDER BY
+                <choose>
+                    <when test="rankBy == 'speed'">r.avg_speed DESC</when>
+                    <when test="rankBy == 'distance'">r.total_distance DESC</when>
+                    <when test="rankBy == 'elevation'">r.total_elevation_gain DESC</when>
+                    <otherwise>r.total_duration ASC</otherwise>
+                </choose>
+            ) as rank_position
+        FROM routes r
+        WHERE r.is_public = 1 AND r.deleted = 0 AND r.end_time IS NOT NULL
+        <if test="minDistance != null">
+            AND r.total_distance >= #{minDistance}
+        </if>
+        <if test="maxDistance != null">
+            AND r.total_distance <= #{maxDistance}
+        </if>
+        <if test="surfaceType != null and surfaceType != ''">
+            AND r.surface_type = #{surfaceType}
+        </if>
+        ORDER BY
+        <choose>
+            <when test="rankBy == 'speed'">r.avg_speed DESC</when>
+            <when test="rankBy == 'distance'">r.total_distance DESC</when>
+            <when test="rankBy == 'elevation'">r.total_elevation_gain DESC</when>
+            <otherwise>r.total_duration ASC</otherwise>
+        </choose>
+        LIMIT #{limit}
+    </select>
+
+    <!-- Get heatmap data for route density visualization -->
+    <select id="getRouteHeatmapData" resultType="java.util.HashMap">
+        SELECT
+            ROUND(start_latitude, #{precision}) as lat_bucket,
+            ROUND(start_longitude, #{precision}) as lon_bucket,
+            COUNT(*) as route_count,
+            AVG(total_distance) as avg_distance,
+            AVG(total_duration) as avg_duration
+        FROM routes
+        WHERE deleted = 0 AND end_time IS NOT NULL
+        <if test="isPublicOnly != null and isPublicOnly == true">
+            AND is_public = 1
+        </if>
+        <if test="userId != null">
+            AND user_id = #{userId}
+        </if>
+        <if test="minLat != null and maxLat != null and minLon != null and maxLon != null">
+            AND start_latitude BETWEEN #{minLat} AND #{maxLat}
+            AND start_longitude BETWEEN #{minLon} AND #{maxLon}
+        </if>
+        GROUP BY lat_bucket, lon_bucket
+        HAVING route_count >= #{minRoutes}
+        ORDER BY route_count DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- Get popular routes in a specific area -->
+    <select id="getPopularRoutesInArea" resultMap="RouteResultMap">
+        SELECT r.*, COUNT(rf.route_id) as favorite_count
+        FROM routes r
+        LEFT JOIN (
+            SELECT route_id FROM routes WHERE is_favorite = 1 GROUP BY route_id
+        ) rf ON r.id = rf.route_id
+        WHERE r.is_public = 1 AND r.deleted = 0 AND r.end_time IS NOT NULL
+        AND r.start_latitude BETWEEN #{minLat} AND #{maxLat}
+        AND r.start_longitude BETWEEN #{minLon} AND #{maxLon}
+        <if test="surfaceType != null and surfaceType != ''">
+            AND r.surface_type = #{surfaceType}
+        </if>
+        <if test="minDistance != null">
+            AND r.total_distance >= #{minDistance}
+        </if>
+        <if test="maxDistance != null">
+            AND r.total_distance <= #{maxDistance}
+        </if>
+        GROUP BY r.id
+        ORDER BY favorite_count DESC, r.start_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- Get route recommendations based on user preferences -->
+    <select id="getRouteRecommendations" resultMap="RouteResultMap">
+        SELECT DISTINCT r.*
+        FROM routes r
+        WHERE r.is_public = 1 AND r.deleted = 0 AND r.end_time IS NOT NULL
+        AND r.user_id != #{userId}
+        AND r.total_distance BETWEEN #{minDistance} AND #{maxDistance}
+        <if test="preferredSurfaceTypes != null and preferredSurfaceTypes.size() > 0">
+            AND r.surface_type IN
+            <foreach collection="preferredSurfaceTypes" item="surfaceType" open="(" separator="," close=")">
+                #{surfaceType}
+            </foreach>
+        </if>
+        <if test="maxElevationGain != null">
+            AND r.total_elevation_gain <= #{maxElevationGain}
+        </if>
+        <if test="minAvgSpeed != null">
+            AND r.avg_speed >= #{minAvgSpeed}
+        </if>
+        <if test="excludeTags != null and excludeTags.size() > 0">
+            <foreach collection="excludeTags" item="tag">
+                AND r.tags NOT LIKE CONCAT('%', #{tag}, '%')
+            </foreach>
+        </if>
+        ORDER BY
+            (CASE WHEN r.surface_type IN
+                <foreach collection="preferredSurfaceTypes" item="surfaceType" open="(" separator="," close=")">
+                    #{surfaceType}
+                </foreach>
+            THEN 1 ELSE 0 END) DESC,
+            ABS(r.total_distance - #{targetDistance}) ASC,
+            r.start_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- Batch update route privacy settings -->
+    <update id="batchUpdatePrivacy">
+        UPDATE routes
+        SET is_public = #{isPublic}, privacy_level = #{privacyLevel}, updated_at = NOW()
+        WHERE id IN
+        <foreach collection="routeIds" item="routeId" open="(" separator="," close=")">
+            #{routeId}
+        </foreach>
+        AND user_id = #{userId}
+    </update>
+
+    <!-- Batch update favorite status -->
+    <update id="batchUpdateFavorites">
+        UPDATE routes
+        SET is_favorite = #{isFavorite}, updated_at = NOW()
+        WHERE id IN
+        <foreach collection="routeIds" item="routeId" open="(" separator="," close=")">
+            #{routeId}
+        </foreach>
+        AND user_id = #{userId}
+    </update>
+
+    <!-- Get route comparison data -->
+    <select id="compareRoutes" resultType="java.util.HashMap">
+        SELECT
+            id,
+            name,
+            total_distance,
+            total_duration,
+            total_elevation_gain,
+            total_elevation_loss,
+            avg_speed,
+            max_speed,
+            min_altitude,
+            max_altitude,
+            surface_type,
+            start_time
+        FROM routes
+        WHERE id IN
+        <foreach collection="routeIds" item="routeId" open="(" separator="," close=")">
+            #{routeId}
+        </foreach>
+        AND deleted = 0
+        ORDER BY total_distance DESC
+    </select>
+
+</mapper>

@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sportapp.mapper.RoutePointMapper">
+
+    <!-- Result Map for RoutePoint -->
+    <resultMap id="RoutePointResultMap" type="com.sportapp.entity.RoutePoint">
+        <id column="id" property="id"/>
+        <result column="route_id" property="routeId"/>
+        <result column="point_order" property="pointOrder"/>
+        <result column="latitude" property="latitude"/>
+        <result column="longitude" property="longitude"/>
+        <result column="altitude" property="altitude"/>
+        <result column="accuracy" property="accuracy"/>
+        <result column="speed" property="speed"/>
+        <result column="heading" property="heading"/>
+        <result column="timestamp" property="timestamp"/>
+        <result column="distance_from_start" property="distanceFromStart"/>
+        <result column="elevation_gain" property="elevationGain"/>
+        <result column="heart_rate" property="heartRate"/>
+        <result column="cadence" property="cadence"/>
+        <result column="is_compressed" property="isCompressed"/>
+        <result column="is_waypoint" property="isWaypoint"/>
+        <result column="waypoint_name" property="waypointName"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <!-- Get simplified route points for visualization (reduced precision) -->
+    <select id="getSimplifiedRoutePoints" resultType="java.util.HashMap">
+        SELECT
+            point_order,
+            ROUND(latitude, #{precision}) as latitude,
+            ROUND(longitude, #{precision}) as longitude,
+            altitude,
+            distance_from_start,
+            speed,
+            timestamp,
+            is_waypoint,
+            waypoint_name
+        FROM route_points
+        WHERE route_id = #{routeId} AND deleted = 0
+        <if test="useCompressed != null and useCompressed == true">
+            AND is_compressed = 1
+        </if>
+        <if test="sampleRate != null and sampleRate > 1">
+            AND point_order % #{sampleRate} = 0
+        </if>
+        ORDER BY point_order ASC
+        <if test="limit != null and limit > 0">
+            LIMIT #{limit}
+        </if>
+    </select>
+
+    <!-- Get route points within a geographic bounding box -->
+    <select id="getPointsInBounds" resultMap="RoutePointResultMap">
+        SELECT * FROM route_points
+        WHERE route_id = #{routeId}
+        AND latitude BETWEEN #{minLat} AND #{maxLat}
+        AND longitude BETWEEN #{minLon} AND #{maxLon}
+        AND deleted = 0
+        ORDER BY point_order ASC
+    </select>
+
+    <!-- Get route segments (chunks of points) for progressive loading -->
+    <select id="getRouteSegment" resultMap="RoutePointResultMap">
+        SELECT * FROM route_points
+        WHERE route_id = #{routeId}
+        AND point_order BETWEEN #{startOrder} AND #{endOrder}
+        AND deleted = 0
+        ORDER BY point_order ASC
+    </select>
+
+    <!-- Get points with significant elevation changes -->
+    <select id="getElevationChangePoints" resultMap="RoutePointResultMap">
+        SELECT rp1.*
+        FROM route_points rp1
+        JOIN route_points rp2 ON rp1.route_id = rp2.route_id
+            AND rp2.point_order = rp1.point_order - 1
+        WHERE rp1.route_id = #{routeId}
+        AND rp1.deleted = 0 AND rp2.deleted = 0
+        AND rp1.altitude IS NOT NULL AND rp2.altitude IS NOT NULL
+        AND ABS(rp1.altitude - rp2.altitude) >= #{threshold}
+        ORDER BY rp1.point_order ASC
+    </select>
+
+    <!-- Get points with speed anomalies (sudden speed changes) -->
+    <select id="getSpeedAnomalies" resultMap="RoutePointResultMap">
+        SELECT rp1.*
+        FROM route_points rp1
+        JOIN route_points rp2 ON rp1.route_id = rp2.route_id
+            AND rp2.point_order = rp1.point_order - 1
+        WHERE rp1.route_id = #{routeId}
+        AND rp1.deleted = 0 AND rp2.deleted = 0
+        AND rp1.speed IS NOT NULL AND rp2.speed IS NOT NULL
+        AND ABS(rp1.speed - rp2.speed) >= #{threshold}
+        ORDER BY rp1.point_order ASC
+    </select>
+
+    <!-- Get route points with performance analytics -->
+    <select id="getPointsWithAnalytics" resultType="java.util.HashMap">
+        SELECT
+            rp.point_order,
+            rp.latitude,
+            rp.longitude,
+            rp.altitude,
+            rp.speed,
+            rp.distance_from_start,
+            rp.heart_rate,
+            rp.cadence,
+            rp.timestamp,
+            rp.is_waypoint,
+            rp.waypoint_name,
+            -- Calculate pace (minutes per km)
+            CASE
+                WHEN rp.speed > 0 THEN (1000.0 / rp.speed) / 60.0
+                ELSE NULL
+            END as pace_min_per_km,
+            -- Calculate grade (elevation change over distance)
+            CASE
+                WHEN rp2.distance_from_start > rp.distance_from_start
+                THEN ((rp2.altitude - rp.altitude) / (rp2.distance_from_start - rp.distance_from_start)) * 100
+                ELSE NULL
+            END as grade_percent,
+            -- Calculate moving average speed (over last 5 points)
+            (
+                SELECT AVG(speed)
+                FROM route_points rp_avg
+                WHERE rp_avg.route_id = rp.route_id
+                AND rp_avg.point_order BETWEEN rp.point_order - 4 AND rp.point_order
+                AND rp_avg.speed IS NOT NULL
+                AND rp_avg.deleted = 0
+            ) as moving_avg_speed
+        FROM route_points rp
+        LEFT JOIN route_points rp2 ON rp.route_id = rp2.route_id
+            AND rp2.point_order = rp.point_order + 1
+            AND rp2.deleted = 0
+        WHERE rp.route_id = #{routeId} AND rp.deleted = 0
+        ORDER BY rp.point_order ASC
+    </select>
+
+    <!-- Get turn-by-turn navigation points (significant direction changes) -->
+    <select id="getNavigationPoints" resultType="java.util.HashMap">
+        SELECT
+            rp.point_order,
+            rp.latitude,
+            rp.longitude,
+            rp.heading,
+            rp.distance_from_start,
+            rp.waypoint_name,
+            ABS(rp.heading - rp_prev.heading) as heading_change
+        FROM route_points rp
+        JOIN route_points rp_prev ON rp.route_id = rp_prev.route_id
+            AND rp_prev.point_order = rp.point_order - 1
+        WHERE rp.route_id = #{routeId}
+        AND rp.deleted = 0 AND rp_prev.deleted = 0
+        AND rp.heading IS NOT NULL AND rp_prev.heading IS NOT NULL
+        AND (
+            ABS(rp.heading - rp_prev.heading) >= #{headingThreshold}
+            OR rp.is_waypoint = 1
+        )
+        ORDER BY rp.point_order ASC
+    </select>
+
+    <!-- Get statistical summary of route points -->
+    <select id="getPointStatisticsSummary" resultType="java.util.HashMap">
+        SELECT
+            COUNT(*) as total_points,
+            COUNT(CASE WHEN speed IS NOT NULL THEN 1 END) as points_with_speed,
+            COUNT(CASE WHEN altitude IS NOT NULL THEN 1 END) as points_with_altitude,
+            COUNT(CASE WHEN heart_rate IS NOT NULL THEN 1 END) as points_with_heart_rate,
+            COUNT(CASE WHEN accuracy IS NOT NULL THEN 1 END) as points_with_accuracy,
+            COUNT(CASE WHEN is_waypoint = 1 THEN 1 END) as waypoint_count,
+            COUNT(CASE WHEN is_compressed = 1 THEN 1 END) as compressed_points,
+            -- Speed statistics
+            MIN(speed) as min_speed,
+            MAX(speed) as max_speed,
+            AVG(speed) as avg_speed,
+            STDDEV(speed) as speed_stddev,
+            -- Altitude statistics
+            MIN(altitude) as min_altitude,
+            MAX(altitude) as max_altitude,
+            AVG(altitude) as avg_altitude,
+            STDDEV(altitude) as altitude_stddev,
+            -- Accuracy statistics
+            MIN(accuracy) as min_accuracy,
+            MAX(accuracy) as max_accuracy,
+            AVG(accuracy) as avg_accuracy,
+            -- Heart rate statistics
+            MIN(heart_rate) as min_heart_rate,
+            MAX(heart_rate) as max_heart_rate,
+            AVG(heart_rate) as avg_heart_rate,
+            -- Time statistics
+            MIN(timestamp) as first_timestamp,
+            MAX(timestamp) as last_timestamp,
+            -- Distance statistics
+            MAX(distance_from_start) as total_distance
+        FROM route_points
+        WHERE route_id = #{routeId} AND deleted = 0
+    </select>
+
+    <!-- Bulk update distances from start (for recalculation) -->
+    <update id="bulkUpdateDistances">
+        <foreach collection="updates" item="update" separator=";">
+            UPDATE route_points
+            SET distance_from_start = #{update.distance}, updated_at = NOW()
+            WHERE id = #{update.id}
+        </foreach>
+    </update>
+
+    <!-- Bulk update elevation gains (for recalculation) -->
+    <update id="bulkUpdateElevationGains">
+        <foreach collection="updates" item="update" separator=";">
+            UPDATE route_points
+            SET elevation_gain = #{update.elevationGain}, updated_at = NOW()
+            WHERE id = #{update.id}
+        </foreach>
+    </update>
+
+    <!-- Get points that need GPS accuracy improvement -->
+    <select id="getPointsNeedingImprovement" resultMap="RoutePointResultMap">
+        SELECT * FROM route_points
+        WHERE route_id = #{routeId}
+        AND deleted = 0
+        AND (
+            accuracy IS NULL
+            OR accuracy > #{maxAccuracy}
+            OR speed IS NULL
+            OR speed > #{maxReasonableSpeed}
+            OR (altitude IS NOT NULL AND (altitude < #{minAltitude} OR altitude > #{maxAltitude}))
+        )
+        ORDER BY point_order ASC
+    </select>
+
+    <!-- Get route density map data -->
+    <select id="getRouteDensityData" resultType="java.util.HashMap">
+        SELECT
+            ROUND(latitude, #{precision}) as lat_bucket,
+            ROUND(longitude, #{precision}) as lon_bucket,
+            COUNT(*) as point_count,
+            AVG(speed) as avg_speed,
+            AVG(altitude) as avg_altitude
+        FROM route_points
+        WHERE route_id IN
+        <foreach collection="routeIds" item="routeId" open="(" separator="," close=")">
+            #{routeId}
+        </foreach>
+        AND deleted = 0
+        AND latitude IS NOT NULL AND longitude IS NOT NULL
+        GROUP BY lat_bucket, lon_bucket
+        HAVING point_count >= #{minPoints}
+        ORDER BY point_count DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- Get interpolated points for smooth visualization -->
+    <select id="getInterpolatedPoints" resultType="java.util.HashMap">
+        SELECT
+            p1.point_order as start_order,
+            p1.latitude as start_lat,
+            p1.longitude as start_lon,
+            p1.altitude as start_alt,
+            p1.distance_from_start as start_distance,
+            p2.point_order as end_order,
+            p2.latitude as end_lat,
+            p2.longitude as end_lon,
+            p2.altitude as end_alt,
+            p2.distance_from_start as end_distance,
+            (p2.distance_from_start - p1.distance_from_start) as segment_distance
+        FROM route_points p1
+        JOIN route_points p2 ON p1.route_id = p2.route_id
+            AND p2.point_order = p1.point_order + 1
+        WHERE p1.route_id = #{routeId}
+        AND p1.deleted = 0 AND p2.deleted = 0
+        AND (p2.distance_from_start - p1.distance_from_start) > #{minSegmentDistance}
+        ORDER BY p1.point_order ASC
+    </select>
+
+</mapper>
